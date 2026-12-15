@@ -54,7 +54,7 @@ mobile carriers) can't make direct peer-to-peer connections. Most home networks 
 
 ## Hosting
 
-The game is a static site (`index.html` plus `vendor/peerjs.min.js`). Upload it to any static host or
+The game is a static site (`index.html` plus the `vendor/` folder: PeerJS and the Pixelify Sans font). Upload it to any static host or
 game platform.
 
 - **itch.io:** zip `index.html` and the `vendor/` folder, create a project with *Kind of project: HTML*,
@@ -66,3 +66,8 @@ game platform.
 ```sh
 zip -r cinderbox.zip index.html vendor
 ```
+
+## Credits
+
+- [PeerJS](https://peerjs.com) (MIT), `vendor/peerjs.min.js`.
+- [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) by the Pixelify Sans Project Authors, SIL Open Font License 1.1 (`vendor/fonts/`).
