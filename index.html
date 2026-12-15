@@ -1365,6 +1365,11 @@ function frame(now){
    steps on their own copy, so only tiny messages travel; the full world is only sent as a snapshot
    when someone joins or a new world starts. Every 90 ticks the host includes a hash of its world;
    a client whose copy has drifted asks for a fresh snapshot. Connections are WebRTC via PeerJS. */
+// Relay (TURN) server. When two players' networks can't link directly (mobile data, campus or office
+// networks, two players behind the same router) the game traffic goes through a relay instead.
+// PeerJS's own relays no longer exist, so this needs your own: e.g. a free account at metered.ca.
+const TURN={urls:[],username:'',credential:''};
+const ICE_SERVERS=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},...(TURN.urls.length?[TURN]:[])];
 const MP_PREFIX='cinderbox-v1-',MP_MAX=4,MP_COLORS=['#ffb347','#5fd3f3','#c39bff','#7ee081'];
 const net={mode:'off',peer:null,conns:[],conn:null,code:'',id:0,players:[],outbox:[],inbox:[],
   cursors:{},curDirty:false,awaiting:false,resyncs:0,lastCur:0,sentCur:''};
@@ -1399,7 +1404,8 @@ async function loadPeerLib(){
 }
 function openPeer(id){
   return new Promise((res,rej)=>{
-    const p=id?new Peer(id,{debug:1}):new Peer({debug:1});
+    const opt={debug:1,config:{iceServers:ICE_SERVERS}};
+    const p=id?new Peer(id,opt):new Peer(opt);
     const fail=e=>{p.destroy();rej(e);};
     p.once('error',fail);
     p.once('open',()=>{
@@ -1487,8 +1493,24 @@ async function mpJoin(code){
   catch(e){mpStatus('Couldn\'t connect: '+(e.type||e.message||'is the internet reachable?'),true);mpReset();return;}
   const conn=net.peer.connect(MP_PREFIX+code.toLowerCase(),{reliable:true});
   net.conn=conn;
-  const timer=setTimeout(()=>{if(net.mode==='joining'&&net.conn===conn){mpStatus('Timed out reaching room '+code+'. The host may be offline, or a network is blocking peer-to-peer.',true);mpReset();}},15000);
-  conn.on('open',()=>conn.send({ty:'hi',name:myName()}));
+  const giveUp=why=>{if(net.mode==='joining'&&net.conn===conn){mpStatus(why,true);mpReset();}};
+  const noLink=()=>TURN.urls.length
+    ?'Couldn\'t connect to room '+code+', even through the relay. Check that the host still has the room open.'
+    :'Found room '+code+' but couldn\'t connect to it directly: one of your networks blocks peer-to-peer (common on mobile data and campus or office Wi-Fi). Try another network, or set up a relay server (see README).';
+  let timer=setTimeout(()=>{
+    const pc=conn.peerConnection; // the host answered: the room exists, so it's the network path that failed
+    giveUp(pc&&pc.remoteDescription?noLink():'Timed out reaching room '+code+'. The host may be offline.');
+  },20000);
+  const watchIce=setInterval(()=>{ // fail fast once the browser has given up on a direct link
+    if(net.conn!==conn||net.mode!=='joining'){clearInterval(watchIce);return;}
+    const pc=conn.peerConnection;if(pc&&pc.iceConnectionState==='failed'){clearInterval(watchIce);clearTimeout(timer);giveUp(noLink());}
+  },500);
+  conn.on('open',()=>{
+    clearTimeout(timer);clearInterval(watchIce);
+    mpStatus('Connected. Downloading the world…');
+    timer=setTimeout(()=>giveUp('Connected to room '+code+' but the world never arrived. Try joining again.'),30000);
+    conn.send({ty:'hi',name:myName()});
+  });
   conn.on('data',d=>{if(net.conn===conn){if(d&&d.ty==='w')clearTimeout(timer);clientData(d);}});
   conn.on('close',()=>{if(net.conn===conn&&net.mode==='client'){mpReset();mpStatus('The host closed the room. You\'re playing solo in the same world now.',true);}});
 }

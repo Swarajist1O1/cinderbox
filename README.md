@@ -63,8 +63,13 @@ All shortcuts sit under the left hand. Materials use their first letter where it
   Anyone can paint and erupt volcanoes.
 - **World shape.** The room uses the host's world size. Players with other screen shapes see it scaled to fit.
 
-**Known limitation:** without a TURN relay server, some strict networks (certain offices, schools or
-mobile carriers) can't make direct peer-to-peer connections. Most home networks work.
+**Relay server (TURN).** Some networks can't connect players directly: mobile data, many campus and
+office networks, and sometimes two players behind the same router. Then the joiner sees "Found room ...
+but couldn't connect to it directly". The fix is a relay that forwards the game traffic. PeerJS's
+built-in relays no longer exist, so add your own in `index.html`
+(`const TURN={urls:[...],username:'...',credential:'...'}`). A free [Metered](https://www.metered.ca/stun-turn)
+account provides one. The credentials ship inside the page, so anyone who opens the game could read
+them; use a relay account you don't mind sharing.
 
 ## Hosting
 
