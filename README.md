@@ -18,7 +18,7 @@ Everything runs in the browser. There's no build step: open `index.html`.
 - **Skies and light.** Nine skies (starry night, aurora, sunset, dawn, clear day, storm, blood moon,
   nebula, toxic haze), each with its own light that tints the whole world. The seed picks one to suit
   the climate, or choose one from the **sky** menu. Caves get a dark rock backdrop that fades in away
-  from their openings.
+  from their openings, and it follows the world live: dig, melt or blast terrain and the shadows shift with it.
 - **Volcanoes erupt.** Active volcanoes erupt by themselves every 30 to 120 seconds. Press **erupt**
   (or `B`) to set off every volcano in the world, or blow up gunpowder in a crater.
 - **Fills any screen, at any detail.** A new world matches the window's shape and is sized so each cell is

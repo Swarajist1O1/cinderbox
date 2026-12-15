@@ -853,32 +853,58 @@ function build(land){
   // drifting seeds in mild worlds
   if(!cold&&!hot)for(let k=ri(0,16);k>0;k--){const x=ri(0,W-1);if(dry(x))putE(x,ri(u(10),Math.max(u(10)+1,top[x]-u(6))),SEED);}
   worldTemp=temp;
-  findGround();
 }
 // How far daylight reaches into the backdrop: it falls freely down through open air, costs a little
 // to travel sideways or up, and a lot to pass through rock. Open hollows (under arches, floating
-// rocks, canyons) stay sky; caves darken the further they are from an opening; digging into a hill
-// reveals rock wall. Measured once when the world is made.
-let CAVE=new Uint8Array(N);
-function findGround(){
-  const dist=new Uint16Array(N).fill(65535),B=[];for(let k=0;k<=4;k++)B.push([]);
-  const open=t=>t===E||GAS[t]||LIQ[t]||t===WOOD||t===PLANT||t===FLOWER||t===SPROUT||t===SEED||t===FIRE;
-  for(let x=0;x<W;x++){const c=open(g[x])?0:4;dist[x]=c;B[c].push(x);}
-  const lo=u(5),span=u(12);
-  for(let d=0,done=0;done<N&&d<65535;d++){
-    const q=B[d%5];if(!q.length){if(B.every(b=>!b.length))break;continue;}
-    B[d%5]=[];
-    for(const i of q){
-      if(dist[i]!==d)continue;done++;
-      const x=i%W,y=(i/W)|0,ai=open(g[i]);
+// rocks, canyons) stay sky; caves darken the further they are from an opening. It's measured on a
+// coarse grid a few times a second from the world as it is now, and eased, so when acid eats a hill
+// or a cave is blasted open the shadows shift smoothly with it. Render-only.
+let LB=2,GW=1,GH=1,LT=new Uint8Array(1),LD=new Float32Array(1),DARK=new Uint8Array(N),lightMoving=false;
+const openBG=new Uint8Array(NT);for(let t=0;t<NT;t++)openBG[t]=t===E||GAS[t]||LIQ[t]||t===WOOD||t===PLANT||t===FLOWER||t===SPROUT||t===SEED||t===FIRE?1:0;
+function updateLight(snap){
+  if(GW*GH!==Math.ceil(W/LB)*Math.ceil(H/LB)||LB!==Math.max(2,Math.round(2*S))){
+    LB=Math.max(2,Math.round(2*S));GW=Math.ceil(W/LB);GH=Math.ceil(H/LB);LT=new Uint8Array(GW*GH);LD=new Float32Array(GW*GH);snap=true;
+  }
+  const M=GW*GH,solid=new Uint8Array(M);
+  for(let by=0;by<GH;by++)for(let bx=0;bx<GW;bx++){
+    let sol=0,tot=0;
+    for(let y=by*LB;y<Math.min(H,by*LB+LB);y++)for(let x=bx*LB;x<Math.min(W,bx*LB+LB);x++){tot++;if(!openBG[g[y*W+x]])sol++;}
+    solid[by*GW+bx]=sol*2>=tot?1:0;
+  }
+  const dist=new Uint16Array(M).fill(65535),Q=[[],[],[],[],[]];
+  for(let x=0;x<GW;x++){const c=solid[x]?4:0;dist[x]=c;Q[c].push(x);}
+  for(let d=0;d<4000;d++){
+    const q=Q[d%5];if(!q.length){if(!Q[0].length&&!Q[1].length&&!Q[2].length&&!Q[3].length&&!Q[4].length)break;continue;}
+    Q[d%5]=[];
+    for(let j=0;j<q.length;j++){
+      const i=q[j];if(dist[i]!==d)continue;
+      const x=i%GW,y=(i/GW)|0,ai=!solid[i];
       for(let k=0;k<4;k++){
-        const nx=x+DX[k],ny=y+DY[k];if(nx<0||nx>=W||ny<0||ny>=H)continue;
-        const n=ny*W+nx,c=open(g[n])?(ai&&DY[k]===1?0:1):4,nd=d+c;
-        if(nd<dist[n]){dist[n]=nd;if(c===0)q.push(n);else B[nd%5].push(n);}
+        const nx=x+DX[k],ny=y+DY[k];if(nx<0||nx>=GW||ny<0||ny>=GH)continue;
+        const n=ny*GW+nx,c=solid[n]?4:(ai&&DY[k]===1?0:1),nd=d+c;
+        if(nd<dist[n]){dist[n]=nd;if(c===0)q.push(n);else Q[nd%5].push(n);}
       }
     }
   }
-  for(let i=0;i<N;i++){const v=(dist[i]-lo)/span;CAVE[i]=v<=0?0:v>=1?255:v*255|0;}
+  const lo=5*S/LB,span=12*S/LB;
+  for(let i=0;i<M;i++){const v=(dist[i]-lo)/span;LT[i]=v<=0?0:v>=1?255:v*255|0;}
+  if(snap){LD.set(LT);upsampleLight();}else lightMoving=true;
+}
+function easeLight(){
+  if(!lightMoving)return;
+  let moving=false;
+  for(let i=0;i<LD.length;i++){const d=LT[i]-LD[i];if(d>.5||d<-.5){LD[i]+=d*.18;moving=true;}else LD[i]=LT[i];}
+  lightMoving=moving;upsampleLight();
+}
+function upsampleLight(){ // smooth (bilinear) per-cell darkness from the coarse grid
+  for(let y=0,i=0;y<H;y++){
+    const fy=Math.max(0,Math.min(GH-1.001,(y+.5)/LB-.5)),y0=fy|0,ty=fy-y0,r0=y0*GW,r1=Math.min(GH-1,y0+1)*GW;
+    for(let x=0;x<W;x++,i++){
+      const fx=Math.max(0,Math.min(GW-1.001,(x+.5)/LB-.5)),x0=fx|0,tx=fx-x0,x1=Math.min(GW-1,x0+1);
+      const a=LD[r0+x0]+(LD[r0+x1]-LD[r0+x0])*tx,b=LD[r1+x0]+(LD[r1+x1]-LD[r1+x0])*tx;
+      DARK[i]=a+(b-a)*ty;
+    }
+  }
 }
 
 /* ---------- rendering ---------- */
@@ -940,7 +966,7 @@ function makeSky(){
     const t=y/H,base=grad(t);
     for(let x=0;x<W;x++,i++){
       let r=base[0],gg=base[1],b=base[2];
-      const dth=((x*7+y*13)&3)-1.5;r+=dth;gg+=dth;b+=dth; // ordered dither: no banding
+      const dth=(R()-.5)*2.4;r+=dth;gg+=dth;b+=dth; // a touch of noise: no banding, no pattern
       if(au1){const w=au1(x,0),band=Math.exp(-Math.pow((t-(.14+.24*w))*8,2)),st=.35+.65*au2(x,y*.12);
         r+=band*st*45*au2(x+77,3);gg+=band*st*150;b+=band*st*(60+70*w);}
       if(nb1){const m=Math.max(0,nb1(x,y)-.42)*2.2*(1-t*.5),c=nb2(x,y);r+=m*150*c;gg+=m*(30+60*nb3(x,y));b+=m*(170*(1-c)+50);}
@@ -957,18 +983,13 @@ function makeSky(){
     const y=R()*R()*H*.8|0,x=R()*W|0,v=90+R()*165|0,c=SKY[y*W+x];
     if((c&255)+(c>>8&255)<300)SKY[y*W+x]=col(v,v,Math.min(255,v+30)); // not on the sun or clouds
   }
-  // underground pockets (below each column's ground line) get a dark rock-wall backdrop, not open sky
-  const L=P.light;
-  for(let i=0;i<N;i++){
-    if(!CAVE[i])continue;
-    const c=SKY[i],k=CAVE[i]/255,m=1-.86*k,n=(((i%W)*3+((i/W)|0)*5)&7)-3;
-    SKY[i]=col(cl((c&255)*m+(18+n)*L[0]*k),cl((c>>8&255)*m+(15+n)*L[1]*k),cl((c>>16&255)*m+(17+n)*L[2]*k));
-  }
+  const L=P.light;CAVEC[0]=18*L[0];CAVEC[1]=15*L[1];CAVEC[2]=17*L[2];
   setLight(P.light);
+  updateLight(true);
   if(uiReady)updateSkyUI();
 }
 // world colours under this sky's light; lava, embers and fire keep their own glow
-const LPAL=[],LFL=new Uint32Array(6);
+const LPAL=[],LFL=new Uint32Array(6),CAVEC=[18,15,17];
 function tint(c,L){return col(cl((c&255)*L[0]),cl((c>>8&255)*L[1]),cl((c>>16&255)*L[2]));}
 function setLight(L){
   for(let t=1;t<NT;t++){LPAL[t]=new Uint32Array(16);for(let k=0;k<16;k++)LPAL[t][k]=t===LAVA||t===EMBER?PAL[t][k]:tint(PAL[t][k],L);}
@@ -988,7 +1009,7 @@ function allocWorld(w,h){
   SPREAD[WATER]=u(5);SPREAD[OIL]=u(3);SPREAD[ACID]=u(4);SPREAD[LAVA]=u(1);
   if(w===W&&h===H)return;
   W=w;H=h;N=W*H;
-  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);SKY=new Uint32Array(N);CAVE=new Uint8Array(N);
+  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);SKY=new Uint32Array(N);DARK=new Uint8Array(N);
   cv.width=gv.width=W;cv.height=gv.height=H;
   img=ctx.createImageData(W,H);gim=gtx.createImageData(W,H);
   d32=new Uint32Array(img.data.buffer);g32=new Uint32Array(gim.data.buffer);
@@ -1000,7 +1021,9 @@ function render(){
   for(let y=0,i=0;y<H;y++){
     for(let x=0;x<W;x++,i++){
       const t=g[i];let c,glow=0;
-      if(t===E)c=SKY[i];
+      if(t===E){c=SKY[i];const d=DARK[i];
+        if(d){const k=d/255,m=1-.86*k,n=(Math.imul(i,2654435761)>>>29)-3.5;
+          c=col(cl((c&255)*m+(CAVEC[0]+n)*k),cl((c>>8&255)*m+(CAVEC[1]+n)*k),cl((c>>16&255)*m+(CAVEC[2]+n)*k));}}
       else if(t===FIRE){const l=life[i]/S;c=FIRECOL[l>40?3:l>24?2:l>10?1:0];glow=c;}
       else if(t===SMOKE||t===STEAM){const l=(life[i]/S)>>3;c=LPAL[t][l>15?15:l];}
       else if(t===FLOWER)c=LFL[life[i]%6];
@@ -1070,7 +1093,7 @@ function stroke(x0,y0,x1,y1,t,b){
 }
 function applyOp(o){
   if(o.k==='p')stroke(o.x0,o.y0,o.x1,o.y1,o.t,o.b);
-  else if(o.k==='c'){wipe();CAVE.fill(0);makeSky();}
+  else if(o.k==='c')wipe();
   else if(o.k==='s')scene(o.seed,o.w,o.h,o.land);
   else if(o.k==='k'){skyPick=o.v;makeSky();showSeed(curSeed);}
   else if(o.k==='v')eruptAll();
@@ -1309,6 +1332,7 @@ function frame(now){
   const dt=Math.min(250,now-last);last=now;
   simulate(performance.now(),4);
   if(net.mode!=='off')mpCursorTick(now);
+  if(frames%6===0)updateLight();else if(frames&1)easeLight(); // shadows ease on alternate frames
   render();fx();
   frames++;acc+=dt;
   if(acc>=500){
@@ -1332,7 +1356,7 @@ const $=id=>document.getElementById(id);
 const HOST_ONLY=new Set(['c','s','k']); // clear, new world, sky: the host's call; clients' requests are dropped
 function snapshot(){
   return {g:g.slice().buffer,life:life.slice().buffer,shade:shade.slice().buffer,tick:tick.slice().buffer,
-    w:W,h:H,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,land:curLand,sky:skyPick,temp:worldTemp,cave:CAVE.slice().buffer,
+    w:W,h:H,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,land:curLand,sky:skyPick,temp:worldTemp,
     volcs:volcs.map(v=>[v.x,v.y,v.cr,v.a,v.t,v.e]),
     parts:parts.map(p=>[p.x,p.y,p.vx,p.vy,p.t,p.l])};
 }
@@ -1343,7 +1367,6 @@ function loadSnapshot(s){
   parts.length=0;for(const p of s.parts)parts.push({x:p[0],y:p[1],vx:p[2],vy:p[3],t:p[4],l:p[5]});
   volcs=(s.volcs||[]).map(v=>({x:v[0],y:v[1],cr:v[2],a:v[3],t:v[4],e:v[5]}));
   curSeed=s.seed;curLand=s.land||'';skyPick=s.sky||'auto';worldTemp=s.temp??.5;
-  if(s.cave&&s.cave.byteLength===N)CAVE.set(new Uint8Array(s.cave));else findGround();
   makeSky();worldName=s.name;setPaused(s.paused);showSeed(s.seed);
 }
 function stateHash(){
