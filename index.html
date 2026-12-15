@@ -40,6 +40,29 @@
   #seed:focus { outline:none; border-color:var(--accent); }
   #biome { color:var(--accent); white-space:nowrap; }
   #fps { min-width:92px; text-align:right; font-variant-numeric:tabular-nums; }
+  button:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+  /* multiplayer */
+  #mp { display:flex; flex-direction:column; align-items:center; gap:8px; max-width:980px; width:100%; font-size:12px; color:var(--dim); }
+  #mpPanel { display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 14px; width:100%;
+    border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  #mpPanel[hidden], .mprow[hidden] { display:none; }
+  .mprow { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:center; }
+  .mprow label { display:flex; align-items:center; gap:6px; }
+  .mprow input { font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
+  .mprow input:focus { outline:none; border-color:var(--accent); }
+  #mpName { width:14ch; } #mpCode { width:10ch; text-transform:uppercase; letter-spacing:.12em; text-align:center; }
+  #mpRoom { color:var(--accent); letter-spacing:.14em; font-size:14px; }
+  #mpPlayers { display:flex; gap:10px; flex-wrap:wrap; }
+  .pl { display:flex; align-items:center; gap:5px; color:var(--ink); }
+  .pl i { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .pl small { color:var(--dim); }
+  #mpStatus { min-height:1.2em; text-align:center; }
+  #mpStatus.err { color:#ff7a6b; }
+  #cursors { position:absolute; inset:0; pointer-events:none; }
+  .cur { position:absolute; border:1.5px solid; border-radius:50%; transform:translate(-50%,-50%);
+    box-shadow:0 0 6px rgba(0,0,0,.6); transition:left .08s linear, top .08s linear; }
+  .cur span { position:absolute; left:100%; top:100%; margin:2px 0 0 2px; padding:1px 5px; border-radius:6px;
+    font-size:10px; color:#0b0d13; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -47,7 +70,7 @@
   <h1>Cinderbox</h1>
   <span>a tiny world that reacts — pour things on other things and see what happens</span>
 </header>
-<div id="stage"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas></div>
+<div id="stage"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas><div id="cursors"></div></div>
 <div id="palette"></div>
 <div id="controls">
   <label>brush <input id="size" type="range" min="1" max="12" value="4"></label>
@@ -58,7 +81,26 @@
   <button id="scene">🎲 new world <kbd>n</kbd></button>
   <button id="clear">✕ clear <kbd>c</kbd></button>
   <span>drag to paint · right-click erases · <kbd>[</kbd> <kbd>]</kbd> brush</span>
+  <button id="mpToggle">👥 play together</button>
   <span id="fps"></span>
+</div>
+<div id="mp">
+  <div id="mpPanel" hidden>
+    <div class="mprow" id="mpIdle">
+      <label>your name <input id="mpName" maxlength="16" spellcheck="false" autocomplete="off"></label>
+      <button id="mpHostBtn">🏠 host a room</button>
+      <span>or</span>
+      <input id="mpCode" maxlength="8" placeholder="code" spellcheck="false" autocomplete="off" aria-label="room code">
+      <button id="mpJoinBtn">join</button>
+    </div>
+    <div class="mprow" id="mpLive" hidden>
+      <span>room <b id="mpRoom"></b></span>
+      <button id="mpInvite">⧉ copy invite</button>
+      <span id="mpPlayers"></span>
+      <button id="mpLeave">leave</button>
+    </div>
+    <div id="mpStatus">Up to 4 players paint in the same world at once. One person hosts, the others join with the room code.</div>
+  </div>
 </div>
 <script>
 "use strict";
@@ -74,12 +116,14 @@ DENS[OIL]=1;DENS[WATER]=2;DENS[ACID]=3;DENS[LAVA]=4;
 SPREAD[WATER]=5;SPREAD[OIL]=3;SPREAD[ACID]=4;SPREAD[LAVA]=1;
 FLAM[WOOD]=.022;FLAM[PLANT]=.12;FLAM[OIL]=.5;FLAM[POWDER]=1;FLAM[SEED]=.1;FLAM[FLOWER]=.14;FLAM[SPROUT]=.1;
 const DX=[1,-1,0,0],DY=[0,0,1,-1];
-let rnd=Math.random;
+// One seeded PRNG (mulberry32) drives world building AND the simulation. Its state `rs` is
+// part of multiplayer snapshots, so every player's copy makes identical "random" choices.
+let rs=1;
+function rnd(){rs=rs+0x6D2B79F5|0;let t=Math.imul(rs^rs>>>15,1|rs);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
 /* ---------- seeds ---------- */
 // FNV-1a: any string -> 32-bit seed
 function hashSeed(s){let h=2166136261;for(let k=0;k<s.length;k++){h^=s.charCodeAt(k);h=Math.imul(h,16777619);}return h>>>0;}
-// mulberry32: small, fast, good-enough seeded PRNG
-function mulberry32(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randomU32(){const b=new Uint32Array(1);try{crypto.getRandomValues(b);}catch(e){b[0]=Math.random()*4294967296;}return b[0];}
 const SEED_ABC='abcdefghjkmnpqrstuvwxyz23456789'; // no 0/o/1/l/i lookalikes
 function randomSeed(){
   const b=new Uint32Array(6);
@@ -184,7 +228,10 @@ function detonate(i){
     if(FLAM[t]&&rnd()<.6){clr(j);launch(x,y,EMBER,nx*sp*1.2,ny*sp*1.2-1.2);continue;}
     clr(j);launch(x,y,t,nx*sp,ny*sp-.8);
   }
-  for(let k=0;k<5;k++){const a=rnd()*Math.PI*2,v=2+rnd()*3;launch(cx,cy,EMBER,Math.cos(a)*v,Math.sin(a)*v-1.5);}
+  for(let k=0;k<5;k++){
+    let ax,ay,m;do{ax=rnd()*2-1;ay=rnd()*2-1;m=ax*ax+ay*ay;}while(m>1||m<.01);
+    const v=(2+rnd()*3)/Math.sqrt(m);launch(cx,cy,EMBER,ax*v,ay*v-1.5);
+  }
   shake=Math.min(14,shake+1.2);flash=Math.min(1,flash+.18);booms++;
 }
 function stepParts(){
@@ -357,8 +404,8 @@ let curSeed='';
 function scene(seed){
   seed=String(seed??'').trim().slice(0,32)||randomSeed();
   curSeed=seed;
-  const prev=rnd;rnd=mulberry32(hashSeed(seed));
-  try{build();}finally{rnd=prev;}
+  rs=hashSeed(seed)|0;build();
+  rs=randomU32()|0; // how the world plays out afterwards stays unpredictable
   showSeed(seed);
 }
 /* ---------- procedural world generation ---------- */
@@ -720,7 +767,7 @@ function render(){
   for(const p of parts){
     const x=Math.round(p.x),y=Math.round(p.y);if(x<0||x>=W||y<0||y>=H)continue;
     const i=y*W+x,t=p.t;
-    if(t===EMBER||t===FIRE){d32[i]=g32[i]=FIRECOL[2+(rnd()*2|0)];}
+    if(t===EMBER||t===FIRE){d32[i]=g32[i]=FIRECOL[2+(Math.random()*2|0)];}
     else{d32[i]=PAL[t][6+(i&7)];if(t===LAVA)g32[i]=d32[i];}
   }
   ctx.putImageData(img,0,0);gtx.putImageData(gim,0,0);
@@ -743,8 +790,10 @@ for(const [t,name,key] of TOOLS){
 }
 function pick(t){sel=t;for(const [k,b] of btns)b.classList.toggle('on',k===t);}
 pick(SAND);
-function paint(cx,cy){
-  const t=erasing?ERASE:sel,r=brush-1;
+// Every change to the world is an "op" applied inside a tick, never straight from an event
+// handler, so in multiplayer each player applies the same ops at the same tick.
+function paint(cx,cy,t,b){
+  const r=b-1;
   for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(dx*dx+dy*dy>r*r+r*.8)continue;
     const x=cx+dx,y=cy+dy;
@@ -755,62 +804,95 @@ function paint(cx,cy){
     else if(g[i]===E&&(SOLID.has(t)||rnd()<(t===SEED?.04:.35)))mk(i,t);
   }
 }
+function stroke(x0,y0,x1,y1,t,b){
+  const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  if(!n){paint(x0,y0,t,b);return;}
+  for(let k=1;k<=n;k++)paint(Math.round(x0+(x1-x0)*k/n),Math.round(y0+(y1-y0)*k/n),t,b);
+}
+function applyOp(o){
+  if(o.k==='p')stroke(o.x0,o.y0,o.x1,o.y1,o.t,o.b);
+  else if(o.k==='c')wipe();
+  else if(o.k==='s')scene(o.seed);
+}
+const TOOLSET=new Set(TOOLS.map(t=>t[0]));
+function validOp(o){ // ops from other players are checked before they touch the world
+  if(!o||typeof o!=='object')return null;
+  const I=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
+  if(o.k==='p'&&I(o.x0,-20,W+20)&&I(o.y0,-20,H+20)&&I(o.x1,-20,W+20)&&I(o.y1,-20,H+20)&&I(o.b,1,12)&&TOOLSET.has(o.t))
+    return {k:'p',x0:o.x0,y0:o.y0,x1:o.x1,y1:o.y1,t:o.t,b:o.b};
+  if(o.k==='c')return {k:'c'};
+  if(o.k==='s')return {k:'s',seed:String(o.seed??'').slice(0,32)};
+  return null;
+}
+let pending=[]; // ops waiting for the next tick (host / solo)
+function localOp(o){if(net.mode==='client')net.outbox.push(o);else pending.push(o);}
+const brushOp=(x0,y0,x1,y1)=>({k:'p',x0,y0,x1,y1,t:erasing?ERASE:sel,b:brush});
+function requestScene(seed){localOp({k:'s',seed:String(seed??'')});}
+
 const stage=document.getElementById('stage');
-let standalone=true;try{standalone=self===top;}catch(e){standalone=false;}
+// topLevel: we own the URL (not inside an iframe such as itch.io) -> seeds/invites go in the link.
+// standalone: full-page styling, used everywhere except an embedding host that supplies a theme.
+let topLevel=true;try{topLevel=self===top;}catch(e){topLevel=false;}
+const standalone=topLevel||!getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
 if(standalone){
   document.documentElement.classList.add('standalone');
-  const fit=()=>{stage.style.maxWidth=Math.max(280,(innerHeight-230)*1.6)+'px';};
+  const fit=()=>{stage.style.maxWidth=Math.max(280,(innerHeight-250)*1.6)+'px';};
   fit();addEventListener('resize',fit);
 }
 function pos(e){
   const r=cv.getBoundingClientRect();
   return [((e.clientX-r.left)/r.width*W)|0,((e.clientY-r.top)/r.height*H)|0];
 }
+let myCur=[-1,-1];
 stage.addEventListener('pointerdown',e=>{
   e.preventDefault();stage.setPointerCapture(e.pointerId);
-  down=true;erasing=e.button===2;[px,py]=pos(e);paint(px,py);
+  down=true;erasing=e.button===2;[px,py]=pos(e);myCur=[px,py];
+  localOp(brushOp(px,py,px,py));
 });
 stage.addEventListener('pointermove',e=>{
+  const [x,y]=pos(e);myCur=[x,y];
   if(!down)return;
-  const [x,y]=pos(e),n=Math.max(Math.abs(x-px),Math.abs(y-py),1);
-  for(let k=1;k<=n;k++)paint(Math.round(px+(x-px)*k/n),Math.round(py+(y-py)*k/n));
+  localOp(brushOp(px,py,x,y));
   px=x;py=y;
 });
 const up=()=>{down=false;erasing=false;};
 stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('pointerleave',()=>{if(!down)myCur=[-1,-1];});
 stage.addEventListener('contextmenu',e=>e.preventDefault());
 stage.addEventListener('wheel',e=>{e.preventDefault();setBrush(brush+(e.deltaY<0?1:-1));},{passive:false});
 const sizeEl=document.getElementById('size');
 function setBrush(v){brush=Math.max(1,Math.min(12,v));sizeEl.value=brush;}
 sizeEl.oninput=()=>setBrush(+sizeEl.value);
 const pauseBtn=document.getElementById('pause');
-function togglePause(){paused=!paused;pauseBtn.firstChild.textContent=paused?'▶ play ':'⏸ pause ';pauseBtn.classList.toggle('on',paused);}
+function setPaused(v){paused=!!v;pauseBtn.firstChild.textContent=paused?'▶ play ':'⏸ pause ';pauseBtn.classList.toggle('on',paused);}
+function togglePause(){if(net.mode!=='client')setPaused(!paused);} // the host owns pause
 pauseBtn.onclick=togglePause;
 const seedEl=document.getElementById('seed');
 const biomeEl=document.getElementById('biome');
 function showSeed(s){
   seedEl.value=s;biomeEl.textContent=worldName;
-  if(standalone)try{history.replaceState(null,'','#seed='+encodeURIComponent(s));}catch(e){}
+  if(topLevel&&net.mode==='off')try{history.replaceState(null,'','#seed='+encodeURIComponent(s));}catch(e){}
 }
-document.getElementById('scene').onclick=()=>scene();
+document.getElementById('scene').onclick=()=>requestScene('');
 seedEl.addEventListener('keydown',e=>{
-  if(e.key==='Enter'){scene(seedEl.value);seedEl.blur();}
+  if(e.key==='Enter'){requestScene(seedEl.value);seedEl.blur();}
   else if(e.key==='Escape'){seedEl.value=curSeed;seedEl.blur();}
 });
 seedEl.addEventListener('blur',()=>{if(!seedEl.value.trim())seedEl.value=curSeed;});
 document.getElementById('copy').onclick=async e=>{
   const b=e.currentTarget;
-  try{await navigator.clipboard.writeText(standalone?location.href:curSeed);b.textContent='✓';}
+  try{await navigator.clipboard.writeText(topLevel?location.href.split('#')[0]+'#seed='+encodeURIComponent(curSeed):curSeed);b.textContent='✓';}
   catch(err){seedEl.select();b.textContent='⌘C';}
   setTimeout(()=>{b.textContent='⧉';},1200);
 };
-document.getElementById('clear').onclick=wipe;
+document.getElementById('clear').onclick=()=>localOp({k:'c'});
 addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey||(e.target&&e.target.id==='seed'))return;
+  const tg=e.target;
+  if(e.metaKey||e.ctrlKey||e.altKey||(tg&&tg.tagName==='INPUT'&&tg.type!=='range'))return;
   const k=e.key.toLowerCase();
   if(k===' '){e.preventDefault();togglePause();return;}
-  if(k==='c'){wipe();return;}
-  if(k==='n'){scene();return;}
+  if(k==='c'){localOp({k:'c'});return;}
+  if(k==='n'){requestScene('');return;}
   if(k==='m'){toggleMute();return;}
   if(k==='['){setBrush(brush-1);return;}
   if(k===']'){setBrush(brush+1);return;}
@@ -852,11 +934,47 @@ function fx(){
     shake*=.86;flash*=.8;fxOn=true;
   }else if(fxOn){stage.style.transform='';cv.style.filter='';fxOn=false;}
 }
-function frame(now){
-  if(down)paint(px,py);
+/* ---------- main loop: fixed 60 ticks/s ---------- */
+const TICK=1000/60;let tAcc=0,tickN=0;
+function advance(){ // solo / host: advance the world one step
+  if(down)pending.push(brushOp(px,py,px,py)); // holding still keeps pouring
+  const ops=pending;pending=[];
+  let newWorld=false;
+  for(const o of ops){applyOp(o);if(o.k==='s')newWorld=true;}
   if(!paused){step();stepParts();}
+  tickN++;
+  if(net.mode==='host')mpAfterTick(ops,newWorld);
+}
+let lastSim=performance.now();
+function simulate(now,maxTicks){ // advance the shared world to `now`
+  const dt=Math.min(1000,now-lastSim);lastSim=now;
+  if(net.mode==='client'){
+    if(down)net.outbox.push(brushOp(px,py,px,py));
+    mpPump();
+  }else{
+    tAcc+=dt;let n=0;
+    while(tAcc>=TICK-1.5&&n<maxTicks){tAcc-=TICK;advance();n++;}
+    if(n>=maxTicks)tAcc=0;
+  }
+}
+// Browsers pause animation frames in background tabs. In multiplayer that would freeze the room
+// whenever the host switched tabs, so a tiny worker keeps ticking while the tab is hidden
+// (worker timers aren't throttled like page timers are).
+let bgClock=null;
+function startBgClock(){
+  if(bgClock)return;
+  try{
+    const url=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'],{type:'text/javascript'}));
+    bgClock=new Worker(url);
+  }catch(e){bgClock={};setInterval(()=>bgClock.onmessage(),16);}
+  bgClock.onmessage=()=>{if(document.hidden&&net.mode!=='off')simulate(performance.now(),30);};
+}
+function frame(now){
+  const dt=Math.min(250,now-last);last=now;
+  simulate(performance.now(),4);
+  if(net.mode!=='off')mpCursorTick(now);
   render();fx();
-  frames++;acc+=now-last;last=now;
+  frames++;acc+=dt;
   if(acc>=500){
     let n=0;for(let i=0;i<N;i++)if(g[i])n++;
     fpsEl.textContent=Math.round(frames*1000/acc)+' fps · '+n+' px';
@@ -864,9 +982,227 @@ function frame(now){
   }
   requestAnimationFrame(frame);
 }
-let startSeed='';
-if(standalone)try{const m=location.hash.match(/seed=([^&]*)/);if(m)startSeed=decodeURIComponent(m[1]);}catch(e){}
+
+/* ---------- multiplayer: peer-to-peer, host-driven lockstep ----------
+   The host runs the world at 60 ticks/s. Everyone's ops go to the host, which applies them at
+   the start of a tick and broadcasts that tick's op list. Clients replay exactly the same ops and
+   steps on their own copy, so only tiny messages travel; the full world is only sent as a snapshot
+   when someone joins or a new world starts. Every 90 ticks the host includes a hash of its world;
+   a client whose copy has drifted asks for a fresh snapshot. Connections are WebRTC via PeerJS. */
+const MP_PREFIX='cinderbox-v1-',MP_MAX=4,MP_COLORS=['#ffb347','#5fd3f3','#c39bff','#7ee081'];
+const net={mode:'off',peer:null,conns:[],conn:null,code:'',id:0,players:[],outbox:[],inbox:[],
+  cursors:{},curDirty:false,awaiting:false,resyncs:0,lastCur:0,sentCur:''};
+const $=id=>document.getElementById(id);
+function snapshot(){
+  const stars=[];for(let i=0;i<N;i++)if(STAR[i])stars.push(i,STAR[i]);
+  return {g:g.slice().buffer,life:life.slice().buffer,shade:shade.slice().buffer,tick:tick.slice().buffer,
+    fr,rs,n:tickN,paused,seed:curSeed,name:worldName,bg:Array.from(BG),stars,
+    parts:parts.map(p=>[p.x,p.y,p.vx,p.vy,p.t,p.l])};
+}
+function loadSnapshot(s){
+  g.set(new Uint8Array(s.g));life.set(new Uint8Array(s.life));shade.set(new Uint8Array(s.shade));tick.set(new Uint8Array(s.tick));
+  fr=s.fr;rs=s.rs;tickN=s.n;
+  parts.length=0;for(const p of s.parts)parts.push({x:p[0],y:p[1],vx:p[2],vy:p[3],t:p[4],l:p[5]});
+  BG.set(s.bg);STAR.fill(0);for(let k=0;k<s.stars.length;k+=2)STAR[s.stars[k]]=s.stars[k+1];
+  curSeed=s.seed;worldName=s.name;setPaused(s.paused);showSeed(s.seed);
+}
+function stateHash(){
+  let h=(2166136261^rs)>>>0;
+  for(let i=0;i<N;i++)h=Math.imul(h^g[i]^(life[i]<<8),16777619);
+  return (h^parts.length)>>>0;
+}
+function loadScript(src){return new Promise((res,rej)=>{const e=document.createElement('script');e.src=src;e.onload=res;e.onerror=rej;document.head.appendChild(e);});}
+async function loadPeerLib(){
+  if(window.Peer)return;
+  try{await loadScript('vendor/peerjs.min.js');}catch(e){}
+  if(!window.Peer)await loadScript('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js');
+}
+function openPeer(id){
+  return new Promise((res,rej)=>{
+    const p=id?new Peer(id,{debug:1}):new Peer({debug:1});
+    const fail=e=>{p.destroy();rej(e);};
+    p.once('error',fail);
+    p.once('open',()=>{
+      p.off('error',fail);net.peer=p;
+      p.on('error',onPeerError);
+      p.on('disconnected',()=>{if(net.peer===p&&!p.destroyed)try{p.reconnect();}catch(e){}});
+      res(p);
+    });
+  });
+}
+function onPeerError(e){
+  if(e.type==='peer-unavailable'&&net.mode==='joining'){mpStatus(`No room "${net.code}" found. Check the code, or ask the host whether it's still open.`,true);mpReset();}
+  else if(net.mode==='joining'||net.mode==='hosting'){mpStatus('Couldn\'t connect: '+(e.type||e.message||e),true);mpReset();}
+}
+function myName(){return ($('mpName').value.trim()||'player').slice(0,16);}
+const cleanName=v=>String(v??'').replace(/[<>&"]/g,'').trim().slice(0,16)||'player';
+function randCode(){let c='';for(let k=0;k<5;k++)c+=SEED_ABC[randomU32()%SEED_ABC.length];return c.toUpperCase();}
+
+async function mpHost(){
+  mpReset();net.mode='hosting';mpUI();mpStatus('Opening a room…');
+  try{
+    await loadPeerLib();
+    for(let k=0;;k++){
+      const code=randCode();
+      try{await openPeer(MP_PREFIX+code.toLowerCase());net.code=code;break;}
+      catch(e){if(e.type!=='unavailable-id'||k>3)throw e;}
+    }
+  }catch(e){mpStatus('Couldn\'t open a room: '+(e.type||e.message||'is the internet reachable?'),true);mpReset();return;}
+  net.mode='host';net.id=0;net.players=[{id:0,name:myName(),color:MP_COLORS[0]}];startBgClock();
+  net.peer.on('connection',conn=>{
+    conn.on('data',d=>hostData(conn,d));
+    conn.on('close',()=>dropConn(conn));
+    conn.on('error',()=>dropConn(conn));
+  });
+  mpUI();mpStatus('Room open. Send friends the code or the invite link. Keep this tab open: it runs the world.');
+}
+function hostData(conn,d){
+  if(!d||typeof d!=='object')return;
+  if(d.ty==='hi'){
+    if(conn.pid!=null)return;
+    if(net.players.length>=MP_MAX){conn.send({ty:'full'});setTimeout(()=>conn.close(),400);return;}
+    let id=1;while(net.players.some(p=>p.id===id))id++;
+    conn.pid=id;
+    const name=cleanName(d.name);
+    net.players.push({id,name,color:MP_COLORS[id]});net.conns.push(conn);
+    conn.send({ty:'w',id,code:net.code,snap:snapshot()});
+    sendPlayers();mpStatus(name+' joined');
+  }else if(conn.pid==null)return;
+  else if(d.ty==='ops'&&Array.isArray(d.o)){for(const o of d.o.slice(0,120)){const v=validOp(o);if(v)pending.push(v);}}
+  else if(d.ty==='cur'){
+    const x=d.x|0,y=d.y|0,b=Math.max(1,Math.min(12,d.b|0));
+    net.cursors[conn.pid]=[x,y,b];net.curDirty=true;
+  }
+  else if(d.ty==='resync')conn.needSnap=true;
+}
+function dropConn(conn){
+  const k=net.conns.indexOf(conn);if(k<0)return;
+  net.conns.splice(k,1);
+  const p=net.players.find(p=>p.id===conn.pid);
+  net.players=net.players.filter(p=>p.id!==conn.pid);delete net.cursors[conn.pid];net.curDirty=true;
+  sendPlayers();if(p)mpStatus(p.name+' left');
+}
+function sendPlayers(){const m={ty:'pl',p:net.players};for(const c of net.conns)c.send(m);mpUI();}
+function mpAfterTick(ops,newWorld){
+  if(!net.conns.length)return;
+  if(newWorld){const m={ty:'s',snap:snapshot()};for(const c of net.conns){c.send(m);c.needSnap=false;}return;}
+  const m={ty:'t',o:ops,s:paused?0:1};
+  if(tickN%90===0)m.h=stateHash();
+  if(net.curDirty&&tickN%3===0){
+    net.cursors[0]=myCur.concat(brush);
+    m.c=Object.entries(net.cursors).map(([id,c])=>[+id,c[0],c[1],c[2]]);net.curDirty=false;
+  }
+  let snap=null;
+  for(const c of net.conns){
+    c.send(m);
+    if(c.needSnap){c.send({ty:'s',snap:snap||(snap=snapshot())});c.needSnap=false;}
+  }
+}
+
+async function mpJoin(code){
+  code=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length<4){mpStatus('Type the room code first.',true);return;}
+  mpReset();net.mode='joining';net.code=code;mpUI();mpStatus('Joining '+code+'…');
+  try{await loadPeerLib();await openPeer();}
+  catch(e){mpStatus('Couldn\'t connect: '+(e.type||e.message||'is the internet reachable?'),true);mpReset();return;}
+  const conn=net.peer.connect(MP_PREFIX+code.toLowerCase(),{reliable:true});
+  net.conn=conn;
+  const timer=setTimeout(()=>{if(net.mode==='joining'&&net.conn===conn){mpStatus('Timed out reaching room '+code+'. The host may be offline, or a network is blocking peer-to-peer.',true);mpReset();}},15000);
+  conn.on('open',()=>conn.send({ty:'hi',name:myName()}));
+  conn.on('data',d=>{if(net.conn===conn){if(d&&d.ty==='w')clearTimeout(timer);clientData(d);}});
+  conn.on('close',()=>{if(net.conn===conn&&net.mode==='client'){mpReset();mpStatus('The host closed the room. You\'re playing solo in the same world now.',true);}});
+}
+function clientData(d){
+  if(!d||typeof d!=='object')return;
+  if(d.ty==='w'){
+    net.mode='client';net.id=d.id;net.code=d.code;net.inbox=[{ty:'s',snap:d.snap}];startBgClock();
+    setPaused(false);mpUI();mpStatus('Joined! Everything you paint shows up for everyone.');
+  }else if(d.ty==='t'||d.ty==='s'){
+    net.inbox.push(d);
+    if(net.inbox.length>900&&!net.awaiting){net.inbox=[];net.awaiting=true;net.conn.send({ty:'resync'});}
+  }else if(d.ty==='pl'){net.players=d.p;mpUI();}
+  else if(d.ty==='full'){mpStatus('That room is full (4 players max).',true);mpReset();}
+}
+function mpPump(){ // client: replay the host's ticks, catching up quickly if we fell behind
+  const q=net.inbox;let n=document.hidden?q.length:q.length>3?Math.min(q.length-1,12):1;
+  while(n-->0&&q.length){
+    const m=q.shift();
+    if(m.ty==='s'){loadSnapshot(m.snap);net.awaiting=false;continue;}
+    for(const o of m.o)applyOp(o);
+    if(m.s){step();stepParts();}
+    if(paused===!!m.s)setPaused(!m.s);
+    tickN++;
+    if(m.c)net.cursors=Object.fromEntries(m.c.map(c=>[c[0],[c[1],c[2],c[3]]]));
+    if(m.h!==undefined&&!net.awaiting&&stateHash()!==m.h){net.awaiting=true;net.resyncs++;net.conn.send({ty:'resync'});}
+  }
+  if(net.outbox.length&&net.conn&&net.conn.open){net.conn.send({ty:'ops',o:net.outbox});}
+  net.outbox=[];
+}
+function mpCursorTick(now){
+  const key=myCur.join(',')+','+brush;
+  if(key!==net.sentCur&&now-net.lastCur>50){
+    net.sentCur=key;net.lastCur=now;
+    if(net.mode==='client'&&net.conn&&net.conn.open)net.conn.send({ty:'cur',x:myCur[0],y:myCur[1],b:brush});
+    else if(net.mode==='host')net.curDirty=true;
+  }
+  drawCursors();
+}
+const curEls={};
+function drawCursors(){
+  const box=$('cursors'),seen={};
+  if(net.mode==='client'||net.mode==='host')for(const p of net.players){
+    const c=net.cursors[p.id];if(p.id===net.id||!c||c[0]<0)continue;
+    seen[p.id]=1;
+    let el=curEls[p.id];
+    if(!el){el=curEls[p.id]=document.createElement('div');el.className='cur';el.innerHTML='<span></span>';box.appendChild(el);}
+    const d=(2*c[2]-1)/W*100;
+    el.style.left=(c[0]+.5)/W*100+'%';el.style.top=(c[1]+.5)/H*100+'%';
+    el.style.width=d+'%';el.style.height=d*W/H+'%';el.style.borderColor=p.color;
+    const sp=el.firstChild;if(sp.textContent!==p.name){sp.textContent=p.name;sp.style.background=p.color;}
+  }
+  for(const id in curEls)if(!seen[id]){curEls[id].remove();delete curEls[id];}
+}
+function mpReset(){
+  const p=net.peer;
+  Object.assign(net,{mode:'off',peer:null,conns:[],conn:null,id:0,players:[],outbox:[],inbox:[],cursors:{},awaiting:false});
+  if(p)try{p.destroy();}catch(e){}
+  drawCursors();mpUI();
+}
+function mpStatus(t,err){const el=$('mpStatus');el.textContent=t;el.classList.toggle('err',!!err);}
+function mpUI(){
+  const live=net.mode==='host'||net.mode==='client',busy=net.mode==='hosting'||net.mode==='joining';
+  $('mpIdle').hidden=live;$('mpLive').hidden=!live;
+  $('mpHostBtn').disabled=$('mpJoinBtn').disabled=busy;
+  $('mpRoom').textContent=net.code;
+  $('mpPlayers').innerHTML=net.players.map(p=>`<span class="pl"><i style="background:${p.color}"></i>${cleanName(p.name)}${p.id===net.id?' <small>(you)</small>':''}${p.id===0?' <small>host</small>':''}</span>`).join('');
+  const client=net.mode==='client';
+  pauseBtn.disabled=client;pauseBtn.title=client?'Only the host can pause':'';
+  $('mpToggle').classList.toggle('on',live);
+  $('mpToggle').firstChild.textContent=live?`👥 ${net.players.length} playing`:'👥 play together';
+}
+$('mpToggle').onclick=()=>{$('mpPanel').hidden=!$('mpPanel').hidden;};
+$('mpHostBtn').onclick=()=>mpHost();
+$('mpJoinBtn').onclick=()=>mpJoin($('mpCode').value);
+$('mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin($('mpCode').value);});
+$('mpLeave').onclick=()=>{const was=net.mode;mpReset();mpStatus(was==='host'?'Room closed.':'You left the room. The world stays with you.');};
+$('mpInvite').onclick=async e=>{
+  const b=e.currentTarget,link=topLevel?location.href.split('#')[0]+'#room='+net.code:net.code;
+  try{await navigator.clipboard.writeText(link);b.textContent=topLevel?'✓ link copied':'✓ code copied';}catch(err){b.textContent=link;}
+  setTimeout(()=>{b.textContent='⧉ copy invite';},1600);
+};
+{
+  let nm='';try{nm=localStorage.getItem('cinderbox-name')||'';}catch(e){}
+  $('mpName').value=nm||('player'+(10+randomU32()%90));
+  $('mpName').addEventListener('change',()=>{try{localStorage.setItem('cinderbox-name',$('mpName').value.trim());}catch(e){}});
+}
+addEventListener('beforeunload',()=>{if(net.peer)try{net.peer.destroy();}catch(e){}});
+let startSeed='',startRoom='';
+if(topLevel)try{
+  const m=location.hash.match(/seed=([^&]*)/);if(m)startSeed=decodeURIComponent(m[1]);
+  const r=location.hash.match(/room=([A-Za-z0-9]+)/);if(r)startRoom=r[1];
+}catch(e){}
 scene(startSeed);
+if(startRoom){$('mpPanel').hidden=false;$('mpCode').value=startRoom.toUpperCase();mpJoin(startRoom);}
 requestAnimationFrame(frame);
 </script>
 </body>

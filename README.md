@@ -13,6 +13,8 @@ Everything runs in the browser. There's no build step: open `index.html`.
 - Seeded worlds built procedurally: 9 landform styles, 3 climates, caves, buried caches, seas and lakes,
   and features such as volcanoes, trees, ruins, floating islands and springs. The same seed always builds
   the same world, so you can share a world by sharing its seed.
+- **Multiplayer for up to 4 players.** One player hosts a room and the others join with a 5-letter code or
+  an invite link. Everyone paints in the same world at the same time and sees each other's cursors.
 
 ## Controls
 
@@ -26,7 +28,36 @@ Everything runs in the browser. There's no build step: open `index.html`.
 | `c` | clear |
 | `m` | mute |
 
+## Multiplayer: how it works
+
+- **Peer-to-peer, no game server.** Browsers connect directly over WebRTC using [PeerJS](https://peerjs.com).
+  PeerJS's free public server is used only to introduce players to each other.
+- **Host-driven lockstep.** The host runs the world at 60 ticks/s. Every player's edits go to the host,
+  which applies them at the start of a tick and broadcasts that tick's list of edits. Each client replays the
+  same edits and steps on its own copy of the world.
+- **Bandwidth.** The simulation is fully deterministic (one seeded PRNG, and no browser-dependent maths
+  inside the sim), so roughly 10 KB/s travels per player. The full world is sent only when someone joins
+  or a new world starts.
+- **Drift check.** Every 90 ticks the host sends a hash of its world. A client whose copy has drifted
+  automatically gets a fresh snapshot.
+- **The host's tab runs the room.** If the host closes it, the room ends and everyone keeps playing solo
+  in the current world. Switching to another tab is fine: a background worker keeps the world ticking.
+- **Who controls what.** Only the host can pause. Anyone can paint, clear or start a new world.
+
+**Known limitation:** without a TURN relay server, some strict networks (certain offices, schools or
+mobile carriers) can't make direct peer-to-peer connections. Most home networks work.
+
 ## Hosting
 
-The game is a static site: upload the folder (or a zip of it) to any static host or game platform,
-such as itch.io (as an HTML5 game), Netlify Drop or GitHub Pages.
+The game is a static site (`index.html` plus `vendor/peerjs.min.js`). Upload it to any static host or
+game platform.
+
+- **itch.io:** zip `index.html` and the `vendor/` folder, create a project with *Kind of project: HTML*,
+  upload the zip, and tick *This file will be played in the browser*. A viewport of 1100 × 860 fits well.
+  Inside itch's frame the invite button copies the room code instead of a link.
+- **Netlify Drop, GitHub Pages and similar hosts:** upload the folder as-is. Invite links (`#room=CODE`)
+  and seed links (`#seed=...`) work there.
+
+```sh
+zip -r cinderbox.zip index.html vendor
+```
