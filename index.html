@@ -152,9 +152,14 @@
 </aside>
 <script>
 "use strict";
-// The world is always 160 rows tall; its width adapts to the screen's shape (see pickWidth),
-// so wide screens get a wider world instead of empty bars at the sides.
-const H=160,W_MIN=200,W_MAX=480;let W=256,N=W*H;
+// The grid adapts to the screen (see pickDims): about CELL_PX screen pixels per cell, 160-256 rows,
+// and a width that matches the window's shape. Lengths the world builder and the physics use are
+// written for a 160-row world and multiplied by S (= rows/160), so a world keeps its shape at any
+// detail level and just gets finer grain. At 160 rows S=1 and everything is exactly as before.
+const H_MIN=160,H_MAX=256,CELL_PX=4,ASPECT_MIN=1.25,ASPECT_MAX=3,MAX_CELLS=150000;
+let H=160,W=256,N=W*H,S=1;
+const wMin=h=>Math.round(h*ASPECT_MIN),wMax=h=>Math.round(h*ASPECT_MAX);
+const u=v=>Math.round(v*S); // a length in 160-row cells -> cells at the current detail
 const E=0,SAND=1,WATER=2,STONE=3,WOOD=4,FIRE=5,SMOKE=6,PLANT=7,OIL=8,LAVA=9,STEAM=10,ACID=11,ICE=12,
       POWDER=13,SEED=14,SPROUT=15,FLOWER=16,EMBER=17,CLONE=18,VOID=19,NT=20,ERASE=-1;
 let g=new Uint8Array(N),life=new Uint8Array(N),shade=new Uint8Array(N),tick=new Uint8Array(N);
@@ -184,10 +189,11 @@ let fr=0;
 
 function mk(i,t){
   g[i]=t;shade[i]=rnd()*256|0;tick[i]=fr;
-  life[i]= t===FIRE?20+rnd()*40 : t===SMOKE?50+rnd()*90 : t===STEAM?90+rnd()*150 :
-           t===EMBER?60+rnd()*150 : t===SPROUT?6+rnd()*16 : 0;
+  life[i]= t===FIRE?lifeS(20+rnd()*40) : t===SMOKE?lifeS(50+rnd()*90) : t===STEAM?lifeS(90+rnd()*150) :
+           t===EMBER?lifeS(60+rnd()*150) : t===SPROUT?lifeS(6+rnd()*16) : 0;
 }
 function clr(i){g[i]=0;life[i]=0;}
+function lifeS(v){v*=S;return v>255?255:v;} // lifetimes in ticks scale too, so flames reach as far
 function swap(a,b){
   let t=g[a];g[a]=g[b];g[b]=t;
   t=life[a];life[a]=life[b];life[b]=t;
@@ -254,40 +260,40 @@ function uGas(x,y,i,t){
 // Lit gunpowder is "primed" (life>0 = fuse frames). When the fuse runs out it detonates:
 // the blast primes nearby powder (so pockets ripple off in a chain), fills the air with fire,
 // smashes rock, boils water and hurls everything else outward as flying debris.
-const parts=[];const MAXP=7000;
+const parts=[];let MAXP=7000;
 let shake=0,flash=0,booms=0;
 function launch(x,y,t,vx,vy){if(parts.length<MAXP)parts.push({x,y,vx,vy,t,l:500});}
 function prime(j){if(!life[j])life[j]=2+rnd()*5|0;}
 function detonate(i){
-  const cx=i%W,cy=(i/W)|0,R=6+(rnd()*2|0);
+  const cx=i%W,cy=(i/W)|0,R=Math.round((6+(rnd()*2|0))*S);
   clr(i);
   for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
     const d2=dx*dx+dy*dy;if(d2>R*R)continue;
     const x=cx+dx,y=cy+dy;if(x<0||x>=W||y<0||y>=H)continue;
     const j=y*W+x,t=g[j],d=Math.sqrt(d2)||.7,k=1-d/R,nx=dx/d,ny=dy/d;
-    const sp=(1.4+3.6*k)*(.6+rnd()*.8);
+    const sp=(1.4+3.6*k)*(.6+rnd()*.8)*S;
     if(t===CLONE||t===VOID)continue;
     if(t===POWDER){prime(j);continue;}
-    if(t===E){if(k>.3&&rnd()<.85){mk(j,FIRE);life[j]=12+rnd()*36*k;}continue;}
+    if(t===E){if(k>.3&&rnd()<.85){mk(j,FIRE);life[j]=lifeS(12+rnd()*36*k);}continue;}
     if(GAS[t])continue;
     if(t===STONE||t===ICE){
-      if(k>.4&&rnd()<.6){clr(j);if(rnd()<.55)launch(x,y,t===ICE?WATER:SAND,nx*sp,ny*sp-1);}
+      if(k>.4&&rnd()<.6){clr(j);if(rnd()<.55)launch(x,y,t===ICE?WATER:SAND,nx*sp,ny*sp-S);}
       continue;
     }
     if(t===WATER&&k>.45){mk(j,STEAM);continue;}
-    if(FLAM[t]&&rnd()<.6){clr(j);launch(x,y,EMBER,nx*sp*1.2,ny*sp*1.2-1.2);continue;}
-    clr(j);launch(x,y,t,nx*sp,ny*sp-.8);
+    if(FLAM[t]&&rnd()<.6){clr(j);launch(x,y,EMBER,nx*sp*1.2,ny*sp*1.2-1.2*S);continue;}
+    clr(j);launch(x,y,t,nx*sp,ny*sp-.8*S);
   }
   for(let k=0;k<5;k++){
     let ax,ay,m;do{ax=rnd()*2-1;ay=rnd()*2-1;m=ax*ax+ay*ay;}while(m>1||m<.01);
-    const v=(2+rnd()*3)/Math.sqrt(m);launch(cx,cy,EMBER,ax*v,ay*v-1.5);
+    const v=(2+rnd()*3)*S/Math.sqrt(m);launch(cx,cy,EMBER,ax*v,ay*v-1.5*S);
   }
   shake=Math.min(14,shake+1.2);flash=Math.min(1,flash+.18);booms++;
 }
 function stepParts(){
   for(let k=parts.length-1;k>=0;k--){
     const p=parts[k];
-    p.vy+=.13;p.vx*=.985;
+    p.vy+=.13*S;p.vx*=.985;
     const n=Math.ceil(Math.max(Math.abs(p.vx),Math.abs(p.vy)))||1;
     let done=--p.l<=0;
     for(let s=0;s<n&&!done;s++){
@@ -295,14 +301,14 @@ function stepParts(){
       if(ix<0||ix>=W){done=true;break;}           // flew off the side
       const tt=iy>=0&&iy<H?g[iy*W+ix]:E;
       // fast debris shoves loose stuff out of its way, so buried blasts erupt
-      if(iy<H&&iy>=0&&(tt===SAND||tt===SEED||LIQ[tt])&&p.vx*p.vx+p.vy*p.vy>5&&parts.length<MAXP){
-        clr(iy*W+ix);launch(ix,iy,tt,p.vx*.75,p.vy*.75-.3);
+      if(iy<H&&iy>=0&&(tt===SAND||tt===SEED||LIQ[tt])&&p.vx*p.vx+p.vy*p.vy>5*S*S&&parts.length<MAXP){
+        clr(iy*W+ix);launch(ix,iy,tt,p.vx*.75,p.vy*.75-.3*S);
         p.vx*=.5;p.vy*=.5;p.x=qx;p.y=qy;break;
       }
       if(iy>=H||(iy>=0&&tt!==E&&!GAS[tt])){
         // hit something: settle in the nearest free cell at or above where it was
         let lx=Math.round(p.x),ly=Math.min(H-1,Math.round(p.y));
-        for(let up=0;up<4&&ly>=0;up++,ly--){const j=ly*W+lx;if(g[j]===E||GAS[g[j]]){mk(j,p.t);break;}}
+        for(let up=0;up<u(4)&&ly>=0;up++,ly--){const j=ly*W+lx;if(g[j]===E||GAS[g[j]]){mk(j,p.t);break;}}
         done=true;break;
       }
       p.x=qx;p.y=qy;
@@ -312,7 +318,7 @@ function stepParts(){
 }
 function ignite(n,tn){
   if(tn===POWDER)prime(n);
-  else if(tn===OIL){mk(n,FIRE);life[n]=30+rnd()*50;}
+  else if(tn===OIL){mk(n,FIRE);life[n]=lifeS(30+rnd()*50);}
   else mk(n,EMBER);
 }
 // shared "hot thing" neighbour logic; returns true if doused by water
@@ -451,9 +457,10 @@ function wipe(){g.fill(0);life.fill(0);shade.fill(0);parts.length=0;}
 let curSeed='';
 // Build the world for `seed` (or a fresh random seed). Everything generated here,
 // down to per-pixel shading, comes from the seeded PRNG, so a seed always rebuilds the same world.
-function scene(seed,w){
+function scene(seed,w,h){
   seed=String(seed??'').trim().slice(0,32)||randomSeed();
-  allocWorld(w||pickWidth()); // a new world takes the shape of the current window
+  if(w)allocWorld(w,h||160); // a given size (old links without h were 160 rows)
+  else allocWorld(...pickDims()); // a new world takes the shape and detail of the current window
   curSeed=seed;
   rs=hashSeed(seed)|0;build();
   rs=randomU32()|0; // how the world plays out afterwards stays unpredictable
@@ -465,12 +472,16 @@ function scene(seed,w){
 // mix of features dropped at random spots. All drawn from the seeded PRNG.
 const ri=(a,b)=>a+(rnd()*(b-a+1)|0);
 const choose=a=>a[rnd()*a.length|0];
+const ru=(a,b)=>ri(u(a),u(b)); // random length, scaled to the current detail
 const smooth=t=>t*t*(3-2*t);
+// noise scales are given in 160-row cells
 function noise1(sc){
+  sc*=S;
   const v=new Float32Array((W/sc|0)+3);for(let k=0;k<v.length;k++)v[k]=rnd();
   return x=>{x=x<0?0:x;const f=x/sc,k=f|0,s=smooth(f-k);return v[k]+(v[k+1]-v[k])*s;};
 }
 function noise2(sc){
+  sc*=S;
   const nx=(W/sc|0)+3,ny=(H/sc|0)+3,v=new Float32Array(nx*ny);for(let k=0;k<v.length;k++)v[k]=rnd();
   return (x,y)=>{
     x=x<0?0:x;y=y<0?0:y;
@@ -483,7 +494,7 @@ const at=(x,y)=>inb(x,y)?g[y*W+x]:STONE;
 function put(x,y,t){if(!inb(x,y))return;const i=y*W+x;if(t===E)clr(i);else mk(i,t);}
 function putE(x,y,t){if(inb(x,y)&&g[y*W+x]===E)mk(y*W+x,t);}
 function blob(cx,cy,r,t,rough=.35,onlyEmpty=false){
-  const n=noise2(Math.max(2,r*.5));
+  const n=noise2(Math.max(2,r*.5)/S);
   for(let y=cy-r-2;y<=cy+r+2;y++)for(let x=cx-r-2;x<=cx+r+2;x++){
     const d=Math.hypot(x-cx,y-cy)/r;
     if(d<1-rough+rough*2*n(x,y))onlyEmpty?putE(x,y,t):put(x,y,t);
@@ -503,7 +514,7 @@ function build(){
   const wA=.5+rnd()*.35;
   let base=ri(18,40),amp=ri(14,40),sandDepth=ri(6,22);
   const nP=noise1(ri(18,40));
-  const steps=ri(3,6),canX=ri(50,W-50),canW=ri(8,22),tilt=(rnd()-.5)*30;
+  const steps=ri(3,6),canX=ri(u(50),W-u(50)),canW=ri(8,22)*S,tilt=(rnd()-.5)*30;
   switch(style){
     case 'archipelago': base=ri(8,20);amp=ri(30,55);break;
     case 'jagged peaks': base=ri(12,24);amp=ri(55,90);sandDepth=ri(1,3);break;
@@ -520,25 +531,25 @@ function build(){
     if(style==='jagged peaks'){const r=1-Math.abs(2*nP(x)-1),r2=1-Math.abs(2*nB(x)-1);n=Math.pow(r,2.5)*.7+r2*r2*.2+.25*nA(x)*r+.08*nC(x);}
     else if(style==='dune sea')n=.45*nA(x)+.55*Math.pow(1-Math.abs(2*nB(x)-1),1.5);
     else if(style==='mesas'||style==='badlands'){const s=style==='mesas'?steps:steps+3,q=Math.floor(n*s)/s;n=q+(n-q)*(style==='mesas'?.12:.35);}
-    let h=base+amp*n+tilt*(x/W-.5);
-    if(style==='canyon')h-=(base+amp*.5)*.92*Math.exp(-Math.pow((x-canX)/canW,4));
-    h=Math.max(5,Math.min(H-22,h))|0;
+    let h=(base+amp*n+tilt*(x/W-.5))*S;
+    if(style==='canyon')h-=(base+amp*.5)*S*.92*Math.exp(-Math.pow((x-canX)/canW,4));
+    h=Math.max(u(5),Math.min(H-u(22),h))|0;
     top[x]=H-h;minH=Math.min(minH,h);maxH=Math.max(maxH,h);sumH+=h;
   }
   const meanH=sumH/W;
   // sand over bedrock; steep spots and canyon walls are bare rock
   for(let x=0;x<W;x++){
     const slope=Math.abs(top[Math.min(W-1,x+1)]-top[Math.max(0,x-1)]);
-    let sd=Math.max(1,sandDepth*(.35+sandN(x))|0);
+    let sd=Math.max(1,sandDepth*S*(.35+sandN(x))|0);
     if(slope>3&&style!=='dune sea')sd=1;
-    if(style==='canyon'&&Math.abs(x-canX)<canW*1.6)sd=Math.min(sd,2);
+    if(style==='canyon'&&Math.abs(x-canX)<canW*1.6)sd=Math.min(sd,u(2));
     for(let y=top[x];y<H;y++)mk(y*W+x,y<top[x]+sd?SAND:STONE);
   }
   // rock strata: stone shade follows warped horizontal bands, plus sandstone veins
-  const veinN=noise2(ri(6,14)),warp=noise1(ri(20,60)),bandH=2+rnd()*5,warpA=4+rnd()*18,contrast=3+rnd()*4;
+  const veinN=noise2(ri(6,14)),warp=noise1(ri(20,60)),bandH=(2+rnd()*5)*S,warpA=(4+rnd()*18)*S,contrast=3+rnd()*4;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const i=y*W+x;if(g[i]!==STONE)continue;
-    if(veinN(x,y*2.5)>.82&&y>top[x]+6&&rnd()<.9){mk(i,SAND);continue;}
+    if(veinN(x,y*2.5)>.82&&y>top[x]+u(6)&&rnd()<.9){mk(i,SAND);continue;}
     const b=Math.sin((y+warpA*warp(x))/bandH)+.5*Math.sin((y+warpA*warp(x+90))/(bandH*.37));
     shade[i]=Math.max(0,Math.min(15,7.5+contrast*b+(rnd()-.5)*3))|0;
   }
@@ -552,7 +563,7 @@ function build(){
     for(let y=0;y<H-2;y++)for(let x=1;x<W-1;x++){
       const i=y*W+x;
       if(g[i]!==STONE&&g[i]!==SAND)continue;
-      if(y<top[x]+(style==='caverns'?3:6))continue;
+      if(y<top[x]+u(style==='caverns'?3:6))continue;
       const v=c1(x,y)*.75+c2(x,y)*.25;
       if(Math.abs(v-.5)<worm||v>hole){
         const f=fz(x,y);
@@ -562,10 +573,10 @@ function build(){
       }
     }
     // stalactites / moss / ice on cave ceilings
-    for(let k=0;k<caveAmt*400;k++){
-      const x=ri(1,W-2),y=ri(20,H-4),i=y*W+x;
+    for(let k=0;k<caveAmt*400*S*S;k++){
+      const x=ri(1,W-2),y=ri(u(20),H-4),i=y*W+x;
       if(g[i]===E&&g[i-W]===STONE){
-        const len=ri(1,5),t=cold?ICE:rnd()<.4&&!hot?PLANT:STONE;
+        const len=ru(1,5),t=cold?ICE:rnd()<.4&&!hot?PLANT:STONE;
         for(let d=0;d<len&&g[i+d*W]===E;d++)mk(i+d*W,t);
       }
     }
@@ -574,9 +585,9 @@ function build(){
   /* --- buried pockets --- */
   const POCKETS=[POWDER,POWDER,OIL,OIL,WATER,ACID,ICE,hot?LAVA:WATER,cold?ICE:LAVA,SEED];
   for(let k=ri(1,6);k>0;k--){
-    const x=ri(8,W-9),y=ri(top[x]+5,H-6);if(y>=H-4)continue;
-    const r=ri(2,6),t=choose(POCKETS);
-    if(t!==SEED)blob(x,y,r+1,STONE,.2);
+    const x=ri(u(8),W-u(9)),y=ri(top[x]+u(5),H-u(6));if(y>=H-u(4))continue;
+    const r=ru(2,6),t=choose(POCKETS);
+    if(t!==SEED)blob(x,y,r+u(1),STONE,.2);
     blob(x,y,r,t,.3);
   }
 
@@ -584,12 +595,12 @@ function build(){
   let seaY=H+1;
   if(style==='archipelago')seaY=H-(minH+(maxH-minH)*(.4+rnd()*.2)|0);
   else if(style!=='dune sea'&&rnd()<.6)seaY=H-(minH+(meanH-minH)*rnd()*.9|0)-1;
-  else if(style==='dune sea'&&rnd()<.3)seaY=H-minH-ri(2,4); // oasis
+  else if(style==='dune sea'&&rnd()<.3)seaY=H-minH-ru(2,4); // oasis
   let seaT=WATER;
   if(hot&&rnd()<.45)seaT=LAVA;else if(rnd()<.07)seaT=ACID;else if(rnd()<.07)seaT=OIL;
   for(let x=0;x<W;x++)for(let y=Math.max(0,seaY);y<top[x];y++)if(g[y*W+x]===E)mk(y*W+x,seaT);
   if(cold&&seaT===WATER){
-    const th=ri(1,4);
+    const th=ru(1,4);
     for(let x=0;x<W;x++)for(let y=seaY;y<seaY+th&&y<top[x];y++)if(rnd()<.9)mk(y*W+x,ICE);
   }
   const dry=x=>top[x]<seaY-1;
@@ -597,9 +608,9 @@ function build(){
   const snowline=H-(minH+(maxH-minH)*(cold?.25+rnd()*.3:.8+rnd()*.3));
   for(let x=0;x<W;x++){
     const y=top[x];if(!dry(x)||y<2)continue;
-    if(y<snowline&&!hot)for(let d=0;d<ri(1,3);d++)put(x,y+d,ICE);
-    else if(!cold&&!hot&&y<seaY-3&&rnd()<(climate==='lush'?.75:.4)){
-      const h=ri(1,climate==='lush'?4:2);for(let d=1;d<=h;d++)putE(x,y-d,PLANT);
+    if(y<snowline&&!hot)for(let d=0;d<ru(1,3);d++)put(x,y+d,ICE);
+    else if(!cold&&!hot&&y<seaY-u(3)&&rnd()<(climate==='lush'?.75:.4)){
+      const h=ru(1,climate==='lush'?4:2);for(let d=1;d<=h;d++)putE(x,y-d,PLANT);
       if(rnd()<.06){const i=(y-h-1)*W+x;if(g[i]===E){mk(i,FLOWER);life[i]=ri(0,5);}}
     }
   }
@@ -611,7 +622,7 @@ function build(){
   const findSpot=(r,needDry=true)=>{
     for(let tries=0;tries<40;tries++){
       const x=ri(r+2,W-r-3);
-      if(free(x,r)&&(!needDry||(dry(x)&&dry(Math.max(0,x-3))&&dry(Math.min(W-1,x+3)))))return x;
+      if(free(x,r)&&(!needDry||(dry(x)&&dry(Math.max(0,x-u(3)))&&dry(Math.min(W-1,x+u(3))))))return x;
     }
     return -1;
   };
@@ -619,15 +630,15 @@ function build(){
 
   function branch(x,y,ang,len,wid,depth,kind){
     for(let s=0;s<len;s++){
-      x+=Math.cos(ang);y+=Math.sin(ang);ang+=(rnd()-.5)*.25;
+      x+=Math.cos(ang);y+=Math.sin(ang);ang+=(rnd()-.5)*.25/Math.sqrt(S);
       for(let a=0;a<wid;a++)putE(Math.round(x)+a-(wid>>1),Math.round(y),WOOD);
     }
     const X=Math.round(x),Y=Math.round(y);
-    if(depth>=ri(2,4)||len<4){
+    if(depth>=ri(2,4)||len<u(4)){
       if(kind==='dead')return;
-      const r=ri(3,kind==='willow'?6:8);
+      const r=ru(3,kind==='willow'?6:8);
       blob(X,Y,r,PLANT,.45,true);
-      if(kind==='willow')for(let v=X-r;v<=X+r;v+=2){const l=ri(3,14);for(let d=0;d<l;d++)putE(v,Y+d,PLANT);}
+      if(kind==='willow')for(let v=X-r;v<=X+r;v+=u(2)){const l=ru(3,14);for(let d=0;d<l;d++)putE(v,Y+d,PLANT);}
       if(kind==='blossom')for(let f=0;f<r*2;f++){const fx=X+ri(-r,r),fy=Y+ri(-r,r);if(at(fx,fy)===PLANT){mk(fy*W+fx,FLOWER);life[fy*W+fx]=choose([0,0,2,3]);}}
       return;
     }
@@ -636,108 +647,109 @@ function build(){
   }
   const FEATURES={
     tree(){
-      const x=findSpot(10);if(x<0)return;claim(x,10);
+      const x=findSpot(u(10));if(x<0)return;claim(x,u(10));
       const y=top[x],kind=cold?choose(['pine','pine','dead']):hot?choose(['cactus','cactus','dead']):choose(['oak','oak','pine','willow','blossom','dead']);
-      for(let d=0;d<4;d++)for(let a=-1;a<=1;a++)put(x+a,y+d,WOOD); // roots
+      for(let d=0;d<u(4);d++)for(let a=-u(1);a<=u(1);a++)put(x+a,y+d,WOOD); // roots
       if(kind==='cactus'){
-        const h=ri(7,18);for(let d=1;d<=h;d++){putE(x,y-d,PLANT);putE(x+1,y-d,PLANT);}
-        for(let k=ri(1,3);k>0;k--){const s=rnd()<.5?-1:1,ay=y-ri(3,h-2),al=ri(2,4),up=ri(2,6);
-          for(let a=1;a<=al;a++)putE(x+(s>0?1+a:-a),ay,PLANT);for(let u=0;u<up;u++)putE(x+(s>0?1+al:-al),ay-u,PLANT);}
+        const h=ru(7,18),tw=u(2),aw=u(1);for(let d=1;d<=h;d++)for(let a=0;a<tw;a++)putE(x+a,y-d,PLANT);
+        for(let k=ri(1,3);k>0;k--){const s=rnd()<.5?-1:1,ay=y-ri(u(3),h-u(2)),al=ru(2,4),up=ru(2,6),ex=s>0?tw-1+al:-al;
+          for(let a=1;a<=al;a++)for(let q=0;q<aw;q++)putE(x+(s>0?tw-1+a:-a),ay-q,PLANT);
+          for(let q=0;q<up;q++)for(let a=0;a<aw;a++)putE(x+ex-s*a,ay-q,PLANT);}
         if(rnd()<.6){const i=(y-h-1)*W+x;if(inb(x,y-h-1)){mk(i,FLOWER);life[i]=choose([0,1,4]);}}
       }else if(kind==='pine'){
-        const h=ri(14,36);for(let d=1;d<=h;d++)putE(x,y-d,WOOD);
-        for(let d=4;d<=h+2;d++){const w=((d-4)%6)*.5+(h-d)*.18+1|0;for(let a=-w;a<=w;a++)if(rnd()<.92)putE(x+a,y-d,PLANT);}
-      }else branch(x,y,-Math.PI/2+(rnd()-.5)*.4,ri(8,20),ri(2,4),0,kind);
+        const h=ru(14,36);for(let d=1;d<=h;d++)for(let a=0;a<u(1);a++)putE(x+a,y-d,WOOD);
+        for(let d=u(4);d<=h+u(2);d++){const w=((d-u(4))%u(6))*.5+(h-d)*.18+S|0;for(let a=-w;a<=w;a++)if(rnd()<.92)putE(x+a,y-d,PLANT);}
+      }else branch(x,y,-Math.PI/2+(rnd()-.5)*.4,ru(8,20),ru(2,4),0,kind);
     },
     volcano(){
-      const r=ri(18,34),x=findSpot(r,false);if(x<0)return;claim(x,r);
-      const h=ri(22,60),peak=Math.max(12,top[x]-h),sl=.45+rnd()*.5,cr=ri(3,7),active=rnd()<.8,rough=noise1(ri(3,6));
+      const r=ru(18,34),x=findSpot(r,false);if(x<0)return;claim(x,r);
+      const h=ru(22,60),peak=Math.max(u(12),top[x]-h),sl=.45+rnd()*.5,cr=ru(3,7),active=rnd()<.8,rough=noise1(ri(3,6));
       for(let y=peak;y<H;y++){
-        const half=(y-peak)/sl*.5+cr+2;
-        for(let xx=x-half|0;xx<=x+half;xx++)if(inb(xx,y)&&(Math.abs(xx-x)<half-2*rough(xx)))mk(y*W+xx,STONE);
+        const half=(y-peak)/sl*.5+cr+u(2);
+        for(let xx=x-half|0;xx<=x+half;xx++)if(inb(xx,y)&&(Math.abs(xx-x)<half-2*S*rough(xx)))mk(y*W+xx,STONE);
       }
-      for(let y=peak;y<peak+cr+2;y++)for(let xx=x-cr;xx<=x+cr;xx++){
-        if((xx-x)**2+(y-peak)**2<=cr*cr){const i=y*W+xx;if(y>=peak+2&&active)mk(i,LAVA);else clr(i);}
+      for(let y=peak;y<peak+cr+u(2);y++)for(let xx=x-cr;xx<=x+cr;xx++){
+        if((xx-x)**2+(y-peak)**2<=cr*cr){const i=y*W+xx;if(y>=peak+u(2)&&active)mk(i,LAVA);else clr(i);}
       }
       if(active){ // feeder pipe down to a magma chamber
-        for(let y=peak+cr;y<H-8;y++)if(at(x,y)===STONE){put(x,y,LAVA);if(rnd()<.5)put(x+1,y,LAVA);}
-        blob(x,ri(H-22,H-10),ri(4,8),LAVA,.3);
-      }else if(rnd()<.5)blob(x,peak+cr+2,cr-1,WATER,.1,true);
+        for(let y=peak+cr;y<H-u(8);y++)if(at(x,y)===STONE){for(let a=0;a<u(1);a++)put(x+a,y,LAVA);if(rnd()<.5)put(x+u(1),y,LAVA);}
+        blob(x,ri(H-u(22),H-u(10)),ru(4,8),LAVA,.3);
+      }else if(rnd()<.5)blob(x,peak+cr+u(2),cr-u(1),WATER,.1,true);
     },
     spring(){
-      const x=findSpot(6);if(x<0)return;claim(x,6);
-      const h=ri(10,40),y=top[x],t=choose(hot?[WATER,LAVA,OIL]:cold?[WATER,WATER,ICE]:[WATER,WATER,WATER,OIL,ACID]);
-      const w=ri(3,7);
-      for(let yy=y-h;yy<y+3;yy++)for(let xx=x-w;xx<=x+w;xx++)if(Math.abs(xx-x)<w-(yy<y-h+2?1:0)+(yy-(y-h))*.12)put(xx,yy,STONE);
-      if(t===ICE){blob(x,y-h-3,ri(3,5),ICE,.2);return;}
+      const x=findSpot(u(6));if(x<0)return;claim(x,u(6));
+      const h=ru(10,40),y=top[x],t=choose(hot?[WATER,LAVA,OIL]:cold?[WATER,WATER,ICE]:[WATER,WATER,WATER,OIL,ACID]);
+      const w=ru(3,7);
+      for(let yy=y-h;yy<y+u(3);yy++)for(let xx=x-w;xx<=x+w;xx++)if(Math.abs(xx-x)<w-(yy<y-h+u(2)?u(1):0)+(yy-(y-h))*.12)put(xx,yy,STONE);
+      if(t===ICE){blob(x,y-h-u(3),ru(3,5),ICE,.2);return;}
       const s=rnd()<.5?-1:1,ex=x+s*(w+1|0),i=(y-h+1)*W+ex;
       if(inb(ex,y-h+1)){mk(i,CLONE);life[i]=t;springs++;}
     },
     isle(){
-      const r=ri(7,18),x=findSpot(r,false);if(x<0)return;
-      const y=ri(16,Math.max(17,Math.min(60,top[x]-r-14)));if(y+r/2>top[x]-8)return;claim(x,r);
+      const r=ru(7,18),x=findSpot(r,false);if(x<0)return;
+      const y=ri(u(16),Math.max(u(17),Math.min(u(60),top[x]-r-u(14))));if(y+r/2>top[x]-u(8))return;claim(x,r);
       const sh=noise1(ri(3,6));
       for(let xx=x-r;xx<=x+r;xx++){
         const f=1-((xx-x)/r)**2;if(f<=0)continue;
-        const dn=(r*.8*f*(.6+.8*sh(xx)))|0,up=(1+2*sh(xx+40))|0;
+        const dn=(r*.8*f*(.6+.8*sh(xx)))|0,up=((1+2*sh(xx+40))*S)|0;
         for(let yy=y-up;yy<=y+dn;yy++)put(xx,yy,yy<y?(cold?ICE:SAND):STONE);
         if(!cold&&!hot&&rnd()<.6)putE(xx,y-up-1,PLANT);
-        if(rnd()<.35&&!hot){const l=ri(2,12);for(let d=1;d<=l;d++)putE(xx,y+dn+d,PLANT);}
+        if(rnd()<.35&&!hot){const l=ru(2,12);for(let d=1;d<=l;d++)putE(xx,y+dn+d,PLANT);}
       }
-      if(rnd()<.35){const i=(y+1)*W+x+(rnd()<.5?r-2:2-r);mk(i,CLONE);life[i]=WATER;springs++;}
-      if(rnd()<.3)blob(x,y+2,ri(2,3),choose([POWDER,OIL,LAVA]),.1);
+      if(rnd()<.35){const i=(y+1)*W+x+(rnd()<.5?r-u(2):u(2)-r);mk(i,CLONE);life[i]=WATER;springs++;}
+      if(rnd()<.3)blob(x,y+u(2),ru(2,3),choose([POWDER,OIL,LAVA]),.1);
     },
     ruins(){
-      const r=ri(10,22),x=findSpot(r);if(x<0)return;claim(x,r);
-      const n=ri(2,5),y=top[x],gap=(2*r)/(n-1)|0,hh=ri(10,26);
+      const r=ru(10,22),x=findSpot(r);if(x<0)return;claim(x,r);
+      const n=ri(2,5),y=top[x],gap=(2*r)/(n-1)|0,hh=ru(10,26);
       for(let k=0;k<n;k++){
-        const px=x-r+k*gap,ph=Math.max(3,hh-ri(0,hh*.7|0));
-        for(let yy=Math.min(top[Math.max(0,Math.min(W-1,px))],y)+2;yy>y-ph;yy--){put(px,yy,STONE);put(px+1,yy,STONE);}
+        const px=x-r+k*gap,ph=Math.max(u(3),hh-ri(0,hh*.7|0));
+        for(let yy=Math.min(top[Math.max(0,Math.min(W-1,px))],y)+u(2);yy>y-ph;yy--)for(let a=0;a<u(2);a++)put(px+a,yy,STONE);
       }
-      if(rnd()<.6)rect(x-r,y-hh,x-r+ri(gap,2*r),y-hh+1,STONE); // half-fallen lintel
-      for(let k=0;k<ri(2,6);k++)putE(x+ri(-r,r),y-ri(1,3),STONE);
-      if(rnd()<.7){rect(x-4,y+2,x+4,y+7,STONE);rect(x-3,y+3,x+3,y+6,choose([POWDER,POWDER,OIL,ACID]));}
+      if(rnd()<.6)rect(x-r,y-hh,x-r+ri(gap,2*r),y-hh+u(2)-1,STONE); // half-fallen lintel
+      for(let k=0;k<ri(2,6);k++)putE(x+ri(-r,r),y-ru(1,3),STONE);
+      if(rnd()<.7){rect(x-u(4),y+u(2),x+u(4),y+u(7),STONE);rect(x-u(3),y+u(3),x+u(3),y+u(6),choose([POWDER,POWDER,OIL,ACID]));}
     },
     spires(){
-      const r=ri(10,24),x=findSpot(r,false);if(x<0)return;claim(x,r);
+      const r=ru(10,24),x=findSpot(r,false);if(x<0)return;claim(x,r);
       const t=cold?ICE:hot?STONE:choose([STONE,ICE]);
       for(let k=ri(3,7);k>0;k--){
-        const sx=x+ri(-r,r),h=ri(8,40),w=ri(1,4),lean=(rnd()-.5)*.6,y=top[Math.max(0,Math.min(W-1,sx))];
-        for(let d=0;d<h;d++){const ww=w*(1-d/h)+.5|0;for(let a=-ww;a<=ww;a++)put(Math.round(sx+a+lean*d),y-d+2,t);}
+        const sx=x+ri(-r,r),h=ru(8,40),w=ru(1,4),lean=(rnd()-.5)*.6,y=top[Math.max(0,Math.min(W-1,sx))];
+        for(let d=0;d<h;d++){const ww=w*(1-d/h)+.5|0;for(let a=-ww;a<=ww;a++)put(Math.round(sx+a+lean*d),y-d+u(2),t);}
       }
     },
     tarpit(){
-      const r=ri(6,14),x=findSpot(r);if(x<0)return;claim(x,r);
-      const y=top[x],t=choose([OIL,OIL,ACID,hot?LAVA:WATER]),d=ri(4,9);
+      const r=ru(6,14),x=findSpot(r);if(x<0)return;claim(x,r);
+      const y=top[x],t=choose([OIL,OIL,ACID,hot?LAVA:WATER]),d=ru(4,9);
       for(let xx=x-r;xx<=x+r;xx++){const dep=d*(1-((xx-x)/r)**2)|0;
-        for(let yy=y-6;yy<y+dep+2;yy++){if(yy>=y+dep)put(xx,yy,STONE);else if(yy>=y-1)put(xx,yy,t);else put(xx,yy,E);}}
+        for(let yy=y-u(6);yy<y+dep+u(2);yy++){if(yy>=y+dep)put(xx,yy,STONE);else if(yy>=y-u(1))put(xx,yy,t);else put(xx,yy,E);}}
     },
     crater(){
-      const r=ri(8,18),x=findSpot(r,false);if(x<0)return;claim(x,r);
+      const r=ru(8,18),x=findSpot(r,false);if(x<0)return;claim(x,r);
       const cy=top[x]-(r*.35|0);
-      for(let yy=cy-r;yy<=cy+r;yy++)for(let xx=x-r-3;xx<=x+r+3;xx++){
+      for(let yy=cy-r;yy<=cy+r;yy++)for(let xx=x-r-u(3);xx<=x+r+u(3);xx++){
         const d=Math.hypot(xx-x,yy-cy);
-        if(d<r)put(xx,yy,E);else if(d<r+2.5&&yy>cy&&at(xx,yy)!==E)put(xx,yy,STONE);
+        if(d<r)put(xx,yy,E);else if(d<r+2.5*S&&yy>cy&&at(xx,yy)!==E)put(xx,yy,STONE);
       }
-      blob(x,cy+r-2,ri(2,4),choose([LAVA,EMBER,STONE,ICE,POWDER]),.2);
+      blob(x,cy+r-u(2),ru(2,4),choose([LAVA,EMBER,STONE,ICE,POWDER]),.2);
     },
     garden(){
-      const r=ri(12,30),x=findSpot(r);if(x<0)return;claim(x,r);
-      for(let k=0;k<r;k++){const sx=x+ri(-r,r);if(sx>=0&&sx<W&&dry(sx))putE(sx,top[sx]-ri(4,30),SEED);}
+      const r=ru(12,30),x=findSpot(r);if(x<0)return;claim(x,r);
+      for(let k=0;k<r;k++){const sx=x+ri(-r,r);if(sx>=0&&sx<W&&dry(sx))putE(sx,top[sx]-ru(4,30),SEED);}
     },
     arch(){
-      const r=ri(10,22),x=findSpot(r);if(x<0)return;claim(x,r);
-      const th=ri(2,5),y=Math.max(top[Math.max(0,x-r)],top[Math.min(W-1,x+r)])+2,hy=ri(r*.6|0,r*1.4|0);
-      for(let xx=x-r-th;xx<=x+r+th;xx++)for(let yy=y-hy-th-2;yy<=y;yy++){
+      const r=ru(10,22),x=findSpot(r);if(x<0)return;claim(x,r);
+      const th=ru(2,5),y=Math.max(top[Math.max(0,x-r)],top[Math.min(W-1,x+r)])+u(2),hy=ri(r*.6|0,r*1.4|0);
+      for(let xx=x-r-th;xx<=x+r+th;xx++)for(let yy=y-hy-th-u(2);yy<=y;yy++){
         const e=((xx-x)/r)**2+((yy-y)/hy)**2,o=((xx-x)/(r+th))**2+((yy-y)/(hy+th))**2;
         if(o<=1&&e>1)put(xx,yy,STONE);
       }
     },
     sinkhole(){
-      const x=findSpot(4);if(x<0)return;claim(x,4);
-      const y=top[x],d=ri(8,20);
-      for(let yy=y-2;yy<y+d;yy++){put(x-3,yy,STONE);put(x+3,yy,STONE);for(let a=-2;a<=2;a++)put(x+a,yy,E);}
-      rect(x-3,y+d,x+3,y+d+1,STONE);put(x,y+d-1,VOID);
+      const hw=u(3),x=findSpot(hw+1);if(x<0)return;claim(x,hw+1);
+      const y=top[x],d=ru(8,20);
+      for(let yy=y-u(2);yy<y+d;yy++){put(x-hw,yy,STONE);put(x+hw,yy,STONE);for(let a=1-hw;a<hw;a++)put(x+a,yy,E);}
+      rect(x-hw,y+d,x+hw,y+d+u(2)-1,STONE);for(let a=1-u(1);a<u(1);a++)put(x+a,y+d-1,VOID);
     },
   };
   const weights={tree:hot?2:4,volcano:hot?2.5:cold?.5:1.2,spring:1.5,isle:style==='sky isles'?7:1,ruins:1.2,spires:cold?3:.8,
@@ -755,7 +767,7 @@ function build(){
   if(springs){let lx=0;for(let x=1;x<W;x++)if(top[x]>top[lx])lx=x;
     for(let yy=top[lx];yy<top[lx]+3;yy++){put(lx-1,yy,STONE);put(lx+1,yy,STONE);}put(lx,top[lx]+3,STONE);put(lx,top[lx]+2,VOID);}
   // drifting seeds in mild worlds
-  if(!cold&&!hot)for(let k=ri(0,16);k>0;k--){const x=ri(0,W-1);if(dry(x))putE(x,ri(10,Math.max(11,top[x]-6)),SEED);}
+  if(!cold&&!hot)for(let k=ri(0,16);k>0;k--){const x=ri(0,W-1);if(dry(x))putE(x,ri(u(10),Math.max(u(10)+1,top[x]-u(6))),SEED);}
   makeSky(temp);
 }
 
@@ -778,7 +790,7 @@ for(let t=1;t<NT;t++){
 }
 const FIRECOL=[col(170,40,20),col(235,80,20),col(255,150,30),col(255,225,120)];
 const FL=[col(255,110,170),col(255,214,70),col(245,245,250),col(180,120,255),col(255,150,60),col(110,220,235)];
-const BG=new Uint32Array(H);
+let BG=new Uint32Array(H);
 let STAR=new Uint32Array(N);
 // sky tint follows the climate: icy blue, ember dusk, or anything in between
 function makeSky(temp){
@@ -786,7 +798,7 @@ function makeSky(temp){
   const glow=temp>.76?[60,18,6]:temp<.24?[10,30,46]:[rnd()*30,rnd()*30,rnd()*36];
   for(let y=0;y<H;y++){const k=y/H,k2=k*k;BG[y]=col(r0+glow[0]*k2+10*k,g0+glow[1]*k2+12*k,b0+glow[2]*k2+18*k);}
   STAR.fill(0);
-  for(let k=0;k<90;k++){
+  for(let k=0;k<90*S*S;k++){
     const y=rnd()*rnd()*H*.8|0,v=70+rnd()*120|0;
     STAR[y*W+(rnd()*W|0)]=col(v,v,v+30);
   }
@@ -797,11 +809,14 @@ const ctx=cv.getContext('2d'),gtx=gv.getContext('2d');
 let img=ctx.createImageData(W,H),gim=gtx.createImageData(W,H);
 let d32=new Uint32Array(img.data.buffer),g32=new Uint32Array(gim.data.buffer);
 // resize the world grid (wipes it); the canvases keep 1 pixel per cell
-function allocWorld(w){
-  w=Math.max(W_MIN,Math.min(W_MAX,w|0));
-  if(w===W)return;
-  W=w;N=W*H;
-  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);STAR=new Uint32Array(N);
+function allocWorld(w,h){
+  h=Math.max(H_MIN,Math.min(H_MAX,(h|0)||H_MIN));
+  w=Math.max(wMin(h),Math.min(wMax(h),w|0));
+  S=h/160;MAXP=Math.min(16000,7000*S*S|0);
+  SPREAD[WATER]=u(5);SPREAD[OIL]=u(3);SPREAD[ACID]=u(4);SPREAD[LAVA]=u(1);
+  if(w===W&&h===H)return;
+  W=w;H=h;N=W*H;
+  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);STAR=new Uint32Array(N);BG=new Uint32Array(H);
   cv.width=gv.width=W;cv.height=gv.height=H;
   img=ctx.createImageData(W,H);gim=gtx.createImageData(W,H);
   d32=new Uint32Array(img.data.buffer);g32=new Uint32Array(gim.data.buffer);
@@ -815,8 +830,8 @@ function render(){
     for(let x=0;x<W;x++,i++){
       const t=g[i];let c,glow=0;
       if(t===E)c=STAR[i]||bg;
-      else if(t===FIRE){const l=life[i];c=FIRECOL[l>40?3:l>24?2:l>10?1:0];glow=c;}
-      else if(t===SMOKE||t===STEAM){const l=life[i]>>3;c=PAL[t][l>15?15:l];}
+      else if(t===FIRE){const l=life[i]/S;c=FIRECOL[l>40?3:l>24?2:l>10?1:0];glow=c;}
+      else if(t===SMOKE||t===STEAM){const l=(life[i]/S)>>3;c=PAL[t][l>15?15:l];}
       else if(t===FLOWER)c=FL[life[i]%6];
       else if(t===LAVA||t===WATER||t===ACID||t===VOID||t===EMBER){
         let k=(shade[i]+ph)&31;if(k>15)k=31-k;c=PAL[t][k];
@@ -882,22 +897,26 @@ function stroke(x0,y0,x1,y1,t,b){
 function applyOp(o){
   if(o.k==='p')stroke(o.x0,o.y0,o.x1,o.y1,o.t,o.b);
   else if(o.k==='c')wipe();
-  else if(o.k==='s')scene(o.seed,o.w);
+  else if(o.k==='s')scene(o.seed,o.w,o.h);
 }
 const TOOLSET=new Set(TOOLS.map(t=>t[0]));
 function validOp(o){ // ops from other players are checked before they touch the world
   if(!o||typeof o!=='object')return null;
   const I=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
-  if(o.k==='p'&&I(o.x0,-20,W+20)&&I(o.y0,-20,H+20)&&I(o.x1,-20,W+20)&&I(o.y1,-20,H+20)&&I(o.b,1,12)&&TOOLSET.has(o.t))
+  if(o.k==='p'&&I(o.x0,-20,W+20)&&I(o.y0,-20,H+20)&&I(o.x1,-20,W+20)&&I(o.y1,-20,H+20)&&I(o.b,1,32)&&TOOLSET.has(o.t))
     return {k:'p',x0:o.x0,y0:o.y0,x1:o.x1,y1:o.y1,t:o.t,b:o.b};
   if(o.k==='c')return {k:'c'};
-  if(o.k==='s')return {k:'s',seed:String(o.seed??'').slice(0,32),w:I(o.w,W_MIN,W_MAX)?o.w:0};
+  if(o.k==='s'){
+    const ok=I(o.h,H_MIN,H_MAX)&&I(o.w,wMin(o.h),wMax(o.h));
+    return {k:'s',seed:String(o.seed??'').slice(0,32),w:ok?o.w:0,h:ok?o.h:0};
+  }
   return null;
 }
 let pending=[]; // ops waiting for the next tick (host / solo)
 function localOp(o){if(net.mode==='client')net.outbox.push(o);else pending.push(o);}
-const brushOp=(x0,y0,x1,y1)=>({k:'p',x0,y0,x1,y1,t:erasing?ERASE:sel,b:brush});
-function requestScene(seed,w){localOp(w?{k:'s',seed:String(seed??''),w}:{k:'s',seed:String(seed??'')});}
+const brushR=()=>Math.max(1,Math.round(brush*S)); // the brush slider is in 160-row cells too
+const brushOp=(x0,y0,x1,y1)=>({k:'p',x0,y0,x1,y1,t:erasing?ERASE:sel,b:brushR()});
+function requestScene(seed,w,h){localOp(w?{k:'s',seed:String(seed??''),w,h}:{k:'s',seed:String(seed??'')});}
 
 const stage=document.getElementById('stage');
 // topLevel: we own the URL (not inside an iframe such as itch.io) -> seeds/invites go in the link.
@@ -918,11 +937,16 @@ function roomNow(){
   const other=document.body.getBoundingClientRect().height-stage.getBoundingClientRect().height;
   return [Math.max(240,aw),Math.max(160,innerHeight-other-2)];
 }
-// world width that fills the screen's shape (used when a new world is made)
-function pickWidth(){
-  if(!standalone||!stage.getBoundingClientRect)return 256;
-  const [aw,ah]=stageRoom(),w=H*aw/ah;
-  return w>0?Math.round(Math.max(W_MIN,Math.min(W_MAX,w))):256;
+// world size for a new world: the window's shape, at about CELL_PX screen pixels per cell
+function pickDims(){
+  if(!standalone||!stage.getBoundingClientRect)return [256,160];
+  const [aw,ah]=stageRoom();
+  if(!(aw>0&&ah>0))return [256,160];
+  let h=Math.max(H_MIN,Math.min(H_MAX,Math.round(ah/CELL_PX)));
+  const shape=w=>Math.max(wMin(w),Math.min(wMax(w),Math.round(w*aw/ah)));
+  let w=shape(h);
+  while(w*h>MAX_CELLS&&h>H_MIN){h--;w=shape(h);}
+  return [w,h];
 }
 // scale the current world to the biggest size that fits; resizing the window refits right away
 function fitStage(){
@@ -970,17 +994,17 @@ const seedEl=document.getElementById('seed');
 const biomeEl=document.getElementById('biome');
 function showSeed(s){
   seedEl.value=s;biomeEl.textContent=worldName;
-  if(topLevel&&net.mode==='off')try{history.replaceState(null,'','#seed='+encodeURIComponent(s)+'&w='+W);}catch(e){}
+  if(topLevel&&net.mode==='off')try{history.replaceState(null,'','#seed='+encodeURIComponent(s)+'&w='+W+'&h='+H);}catch(e){}
 }
 document.getElementById('scene').onclick=()=>requestScene('');
 seedEl.addEventListener('keydown',e=>{
-  if(e.key==='Enter'){requestScene(seedEl.value,W);seedEl.blur();}
+  if(e.key==='Enter'){requestScene(seedEl.value,W,H);seedEl.blur();}
   else if(e.key==='Escape'){seedEl.value=curSeed;seedEl.blur();}
 });
 seedEl.addEventListener('blur',()=>{if(!seedEl.value.trim())seedEl.value=curSeed;});
 document.getElementById('copy').onclick=async e=>{
   const b=e.currentTarget;
-  try{await navigator.clipboard.writeText(topLevel?location.href.split('#')[0]+'#seed='+encodeURIComponent(curSeed)+'&w='+W:curSeed);b.textContent='✓';}
+  try{await navigator.clipboard.writeText(topLevel?location.href.split('#')[0]+'#seed='+encodeURIComponent(curSeed)+'&w='+W+'&h='+H:curSeed);b.textContent='✓';}
   catch(err){seedEl.select();b.textContent='⌘C';}
   setTimeout(()=>{b.textContent='⧉';},1200);
 };
@@ -1097,11 +1121,11 @@ const $=id=>document.getElementById(id);
 function snapshot(){
   const stars=[];for(let i=0;i<N;i++)if(STAR[i])stars.push(i,STAR[i]);
   return {g:g.slice().buffer,life:life.slice().buffer,shade:shade.slice().buffer,tick:tick.slice().buffer,
-    w:W,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,bg:Array.from(BG),stars,
+    w:W,h:H,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,bg:Array.from(BG),stars,
     parts:parts.map(p=>[p.x,p.y,p.vx,p.vy,p.t,p.l])};
 }
 function loadSnapshot(s){
-  allocWorld(s.w||256);
+  allocWorld(s.w||256,s.h||160);
   g.set(new Uint8Array(s.g));life.set(new Uint8Array(s.life));shade.set(new Uint8Array(s.shade));tick.set(new Uint8Array(s.tick));
   fr=s.fr;rs=s.rs;tickN=s.n;
   parts.length=0;for(const p of s.parts)parts.push({x:p[0],y:p[1],vx:p[2],vy:p[3],t:p[4],l:p[5]});
@@ -1172,7 +1196,7 @@ function hostData(conn,d){
   }else if(conn.pid==null)return;
   else if(d.ty==='ops'&&Array.isArray(d.o)){for(const o of d.o.slice(0,120)){const v=validOp(o);if(v)pending.push(v);}}
   else if(d.ty==='cur'){
-    const x=d.x|0,y=d.y|0,b=Math.max(1,Math.min(12,d.b|0));
+    const x=d.x|0,y=d.y|0,b=Math.max(1,Math.min(32,d.b|0));
     net.cursors[conn.pid]=[x,y,b];net.curDirty=true;
   }
   else if(d.ty==='resync')conn.needSnap=true;
@@ -1191,7 +1215,7 @@ function mpAfterTick(ops,newWorld){
   const m={ty:'t',o:ops,s:paused?0:1};
   if(tickN%90===0)m.h=stateHash();
   if(net.curDirty&&tickN%3===0){
-    net.cursors[0]=myCur.concat(brush);
+    net.cursors[0]=myCur.concat(brushR());
     m.c=Object.entries(net.cursors).map(([id,c])=>[+id,c[0],c[1],c[2]]);net.curDirty=false;
   }
   let snap=null;
@@ -1241,10 +1265,10 @@ function mpPump(){ // client: replay the host's ticks, catching up quickly if we
   net.outbox=[];
 }
 function mpCursorTick(now){
-  const key=myCur.join(',')+','+brush;
+  const key=myCur.join(',')+','+brushR();
   if(key!==net.sentCur&&now-net.lastCur>50){
     net.sentCur=key;net.lastCur=now;
-    if(net.mode==='client'&&net.conn&&net.conn.open)net.conn.send({ty:'cur',x:myCur[0],y:myCur[1],b:brush});
+    if(net.mode==='client'&&net.conn&&net.conn.open)net.conn.send({ty:'cur',x:myCur[0],y:myCur[1],b:brushR()});
     else if(net.mode==='host')net.curDirty=true;
   }
   drawCursors();
@@ -1298,13 +1322,14 @@ $('mpInvite').onclick=async e=>{
   $('mpName').addEventListener('change',()=>{try{localStorage.setItem('cinderbox-name',$('mpName').value.trim());}catch(e){}});
 }
 addEventListener('beforeunload',()=>{if(net.peer)try{net.peer.destroy();}catch(e){}});
-let startSeed='',startRoom='',startW=0;
+let startSeed='',startRoom='',startW=0,startH=0;
 if(topLevel)try{
   const m=location.hash.match(/seed=([^&]*)/);if(m)startSeed=decodeURIComponent(m[1]);
   const w=location.hash.match(/[#&]w=(\d+)/);if(w&&m)startW=+w[1];
+  const h=location.hash.match(/[#&]h=(\d+)/);if(h&&m)startH=+h[1];
   const r=location.hash.match(/room=([A-Za-z0-9]+)/);if(r)startRoom=r[1];
 }catch(e){}
-scene(startSeed,startW);
+scene(startSeed,startW,startH);
 if(startRoom){$('mpPanel').hidden=false;$('mpCode').value=startRoom.toUpperCase();mpJoin(startRoom);}
 requestAnimationFrame(frame);
 </script>
