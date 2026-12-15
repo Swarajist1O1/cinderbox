@@ -13,6 +13,9 @@ Everything runs in the browser. There's no build step: open `index.html`.
 - Seeded worlds built procedurally: 9 landform styles, 3 climates, caves, buried caches, seas and lakes,
   and features such as volcanoes, trees, ruins, floating islands and springs. The same seed always builds
   the same world, so you can share a world by sharing its seed.
+- **Fills any screen shape.** The world is 160 cells tall and gets wider to match the window when a new
+  world is made, so wide and ultrawide screens get a panoramic world with no empty bars. Seed links include
+  the width (`#seed=abc&w=355`) so they rebuild the exact same world on any screen.
 - **Multiplayer for up to 4 players.** One player hosts a room and the others join with a 5-letter code or
   an invite link. Everyone paints in the same world at the same time and sees each other's cursors.
 
@@ -43,6 +46,7 @@ Everything runs in the browser. There's no build step: open `index.html`.
 - **The host's tab runs the room.** If the host closes it, the room ends and everyone keeps playing solo
   in the current world. Switching to another tab is fine: a background worker keeps the world ticking.
 - **Who controls what.** Only the host can pause. Anyone can paint, clear or start a new world.
+- **World shape.** The room uses the host's world width. Players with other screen shapes see it scaled to fit.
 
 **Known limitation:** without a TURN relay server, some strict networks (certain offices, schools or
 mobile carriers) can't make direct peer-to-peer connections. Most home networks work.
