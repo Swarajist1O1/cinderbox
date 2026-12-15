@@ -937,7 +937,7 @@ const SKIES={
   sunset:{label:'sunset',top:[34,22,64],mid:[190,80,74],bot:[255,176,92],stars:.12,sun:[.84,.11,[255,214,140]],light:[1.08,.88,.74]},
   dawn:  {label:'dawn',top:[52,80,150],mid:[226,148,160],bot:[255,212,170],stars:.04,sun:[.9,.08,[255,244,210]],light:[1.02,.95,.93]},
   day:   {label:'clear day',top:[56,126,226],bot:[160,210,250],sun:[.17,.05,[255,252,228]],clouds:.45,light:[1.04,1.04,1.04]},
-  storm: {label:'storm',top:[32,36,44],bot:[84,90,102],clouds:1,light:[.7,.74,.8]},
+  storm: {label:'storm',top:[28,31,38],bot:[62,67,78],clouds:1,light:[.7,.74,.8]},
   blood: {label:'blood moon',top:[14,3,8],bot:[62,12,20],stars:.5,moon:[.2,.07,[236,72,58]],light:[.98,.62,.6]},
   nebula:{label:'nebula',top:[6,4,16],bot:[16,8,30],stars:1.8,nebula:1,light:[.86,.8,1]},
   toxic: {label:'toxic haze',top:[8,22,14],bot:[70,102,34],haze:1,stars:.2,light:[.86,1.04,.72]},
@@ -957,7 +957,6 @@ function makeSky(){
   const P=SKIES[skyName],R=skyRng(curSeed+'|'+skyName);
   const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
   const grad=t=>P.mid?(t<.6?mix(P.top,P.mid,t/.6):mix(P.mid,P.bot,(t-.6)/.4)):mix(P.top,P.bot,t*t*.6+t*.4);
-  const cl1=P.clouds?skyNoise(R,38*S):null,cl2=P.clouds?skyNoise(R,11*S):null;
   const au1=P.aurora?skyNoise(R,55*S):null,au2=P.aurora?skyNoise(R,7*S):null;
   const nb1=P.nebula?skyNoise(R,46*S):null,nb2=P.nebula?skyNoise(R,15*S):null,nb3=P.nebula?skyNoise(R,26*S):null;
   const hz=P.haze?skyNoise(R,28*S):null,mn=P.moon?skyNoise(R,4*S):null;
@@ -973,11 +972,28 @@ function makeSky(){
       if(hz){const h=hz(x,y)*(.35+t);r+=h*22;gg+=h*48;b+=h*6;}
       if(disc){const e=Math.hypot(x-dx,y-dy)/dr,c=disc[2];
         if(e<1){const k=P.moon?.82+.25*mn(x,y):1;r=c[0]*k;gg=c[1]*k;b=c[2]*k;}
-        else{const gl=Math.exp(-(e-1)*(P.moon?2.2:1.2))*(P.moon?.35:.55);r+=(c[0]-r)*gl;gg+=(c[1]-gg)*gl;b+=(c[2]-b)*gl;}}
-      if(cl1){const c=cl1(x,y)*.7+cl2(x,y)*.3,m=Math.min(1,Math.max(0,(c-(.62-.22*P.clouds))*6))*(1-t*.55);
-        const cc=P.clouds>.9?[64+40*c,68+40*c,78+40*c]:[236,240,248];r+=(cc[0]-r)*m;gg+=(cc[1]-gg)*m;b+=(cc[2]-b)*m;}
+        else{const gl=Math.floor(Math.exp(-(e-1)*(P.moon?2.2:1.2))*5)/5*(P.moon?.35:.55);r+=(c[0]-r)*gl;gg+=(c[1]-gg)*gl;b+=(c[2]-b)*gl;}}
       SKY[i]=col(cl(r),cl(gg),cl(b));
     }
+  }
+  if(P.clouds){ // pixel clouds: hard edges, wider than tall, a bright top rim, a body and a shaded underside
+    const storm=P.clouds>.9;
+    const layer=(thr,top,tones,sq)=>{
+      const a=skyNoise(R,40*S),b=skyNoise(R,13*S),c=skyNoise(R,4*S),inn=new Uint8Array(N);
+      for(let y=0,i=0;y<H;y++){const env=Math.max(0,1-Math.abs(y/H-top)/(storm?.26:.24));
+        for(let x=0;x<W;x++,i++)if(env>0&&(a(x,y*sq)*.62+b(x,y*sq*.8)*.28+c(x,y)*.1)*(.55+.45*env)>thr)inn[i]=1;}
+      const rim=Math.max(1,Math.round(S)),sh=Math.max(2,Math.round(2.5*S));
+      for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){
+        if(!inn[i])continue;
+        const up=y>=rim&&inn[i-rim*W],dn=y+sh<H&&inn[i+sh*W],dn2=y+1<H&&inn[i+W];
+        const tc=!up?tones[0]:!dn2?tones[3]:!dn?tones[2]:tones[1];
+        SKY[i]=col(tc[0],tc[1],tc[2]);
+      }
+    };
+    if(storm){
+      layer(.5,.14,[[72,77,90],[54,58,70],[46,50,61],[40,43,53]],2.2);
+      layer(.56,.22,[[156,162,176],[114,120,134],[88,93,107],[68,72,85]],2);
+    }else layer(.58,.2,[[255,255,255],[236,241,250],[206,218,238],[182,198,228]],2.4);
   }
   if(P.stars)for(let k=0,n=90*S*S*P.stars|0;k<n;k++){
     const y=R()*R()*H*.8|0,x=R()*W|0,v=90+R()*165|0,c=SKY[y*W+x];
