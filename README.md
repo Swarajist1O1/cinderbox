@@ -8,11 +8,19 @@ Everything runs in the browser. There's no build step: open `index.html`.
 ## Features
 
 - 20 materials that react with each other: lava cools into stone in water, acid eats through sand,
-  plants spread through water, seeds grow into flowers, and gunpowder detonates in chain reactions
-  that throw debris.
-- Seeded worlds built procedurally: 9 landform styles, 3 climates, caves, buried caches, seas and lakes,
+  plants spread through water, seeds grow into flowers, gunpowder detonates in chain reactions
+  that throw debris, and a drop of acid turns a whole lake into acid.
+- Seeded worlds built procedurally: 10 landform styles (including open ocean with coral and volcanic
+  islands), 3 climates, caves, buried caches, seas and lakes,
   and features such as volcanoes, trees, ruins, floating islands and springs. The same seed always builds
-  the same world, so you can share a world by sharing its seed.
+  the same world, so you can share a world by sharing its seed. The **land** menu forces a landform for
+  new worlds.
+- **Skies and light.** Nine skies (starry night, aurora, sunset, dawn, clear day, storm, blood moon,
+  nebula, toxic haze), each with its own light that tints the whole world. The seed picks one to suit
+  the climate, or choose one from the **sky** menu. Caves get a dark rock backdrop that fades in away
+  from their openings.
+- **Volcanoes erupt.** Active volcanoes erupt by themselves every 30 to 120 seconds. Press **erupt**
+  (or `B`) to set off every volcano in the world, or blow up gunpowder in a crater.
 - **Fills any screen, at any detail.** A new world matches the window's shape and is sized so each cell is
   about 4 screen pixels (160 to 256 rows), so big screens get finer grain instead of bigger blocks. Terrain,
   trees, explosions and the brush all scale with it, so a world keeps its shape at any detail. Seed links
@@ -22,15 +30,19 @@ Everything runs in the browser. There's no build step: open `index.html`.
 
 ## Controls
 
+All shortcuts sit under the left hand. Materials use their first letter where it's free:
+
 | Key | Action |
 | --- | --- |
-| `1`–`0`, `q` `w` `e` `r` `t` `y` | pick a material |
-| drag / right-drag | paint / erase |
-| `[` `]` | brush size |
-| `space` | pause |
-| `n` | new random world |
-| `c` | clear |
-| `m` | mute |
+| `S` sand · `W` water · `R` stone (rock) · `F` fire · `D` seed · `A` acid · `G` gunpowder · `T` steam · `C` cloner · `V` void · `E` eraser | pick a material |
+| `1` oil · `2` lava · `3` ice · `4` wood · `5` plant | pick a material |
+| drag / hold right-click | paint / erase (the cursor turns into an eraser) |
+| `Z` / `X` (or scroll) | smaller / bigger brush |
+| `B` | erupt volcanoes |
+| `Space` | pause |
+| `Q` | mute |
+| `Shift`+`R` | new random world |
+| `Shift`+`C` | clear |
 
 ## Multiplayer: how it works
 
@@ -46,7 +58,9 @@ Everything runs in the browser. There's no build step: open `index.html`.
   automatically gets a fresh snapshot.
 - **The host's tab runs the room.** If the host closes it, the room ends and everyone keeps playing solo
   in the current world. Switching to another tab is fine: a background worker keeps the world ticking.
-- **Who controls what.** Only the host can pause. Anyone can paint, clear or start a new world.
+- **Who controls what.** Only the host can pause, clear, start a new world or change the land and sky.
+  Those controls are greyed out for everyone else, and the host ignores such requests from clients.
+  Anyone can paint and erupt volcanoes.
 - **World shape.** The room uses the host's world size. Players with other screen shapes see it scaled to fit.
 
 **Known limitation:** without a TURN relay server, some strict networks (certain offices, schools or
@@ -61,7 +75,7 @@ game platform.
   upload the zip, and tick *This file will be played in the browser*. A viewport of 1100 × 860 fits well.
   Inside itch's frame the invite button copies the room code instead of a link.
 - **Netlify Drop, GitHub Pages and similar hosts:** upload the folder as-is. Invite links (`#room=CODE`)
-  and seed links (`#seed=...`) work there.
+  and seed links (`#seed=...`, plus `&land=` and `&sky=` when you picked one) work there.
 
 ```sh
 zip -r cinderbox.zip index.html vendor

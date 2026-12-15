@@ -57,6 +57,21 @@
   .pl small { color:var(--dim); }
   #mpStatus.err { color:#ff7a6b; }
   #cursors { position:absolute; inset:0; pointer-events:none; }
+  #ring { position:absolute; border:1.5px solid; border-radius:50%; transform:translate(-50%,-50%); display:none;
+    box-shadow:0 0 0 1px rgba(0,0,0,.45), 0 0 6px rgba(0,0,0,.5); }
+  #ring.erase { border:2px dashed #ff7a6b; background:rgba(255,122,107,.12); }
+  /* holding right-click (or the eraser tool) swaps the pointer for an eraser */
+  #stage.erasing { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cg transform='rotate(-38 13 13)'%3E%3Crect x='4' y='8' width='18' height='10' rx='2.5' fill='%23ff8a7a' stroke='%23111' stroke-width='1.6'/%3E%3Crect x='4' y='8' width='7' height='10' rx='2.5' fill='%23f4f4f4' stroke='%23111' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 13 13, cell; }
+  #toast { position:absolute; left:50%; top:14px; transform:translateX(-50%); padding:6px 12px; border-radius:8px;
+    background:rgba(11,13,19,.88); border:1px solid var(--line); color:var(--ink); font-size:13px; pointer-events:none; white-space:nowrap; }
+  #toast[hidden] { display:none; }
+  .pick { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:12px; }
+  .pick span { width:3.2em; }
+  select { font:inherit; font-size:13px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:7px;
+    padding:3px 6px; flex:1; min-width:0; cursor:pointer; }
+  select:disabled { opacity:.45; cursor:not-allowed; }
+  select:focus { outline:none; border-color:var(--accent); }
+  input[readonly] { opacity:.6; }
   .cur { position:absolute; border:1.5px solid; border-radius:50%; transform:translate(-50%,-50%);
     box-shadow:0 0 6px rgba(0,0,0,.6); transition:left .08s linear, top .08s linear; }
   .cur span { position:absolute; left:100%; top:100%; margin:2px 0 0 2px; padding:1px 5px; border-radius:6px;
@@ -121,23 +136,26 @@
 <aside id="left">
   <h1>Cinderbox</h1>
   <div id="palette"></div>
-  <p class="hint">drag to paint<br>right-click erases<br>scroll = brush size</p>
+  <p class="hint">drag to paint<br>hold right-click to erase<br>scroll or Z / X = brush size</p>
 </aside>
-<main id="center"><div id="stage" tabindex="-1"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas><div id="cursors"></div></div></main>
+<main id="center"><div id="stage" tabindex="-1"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas><div id="cursors"><div id="ring"></div></div><div id="toast" hidden></div></div></main>
 <aside id="right">
   <section>
     <h2>World</h2>
     <div id="biome"></div>
     <div class="row"><input id="seed" spellcheck="false" autocomplete="off" maxlength="32" aria-label="seed" title="The world's seed. Type any seed and press Enter to rebuild that world."><button id="copy" title="Copy a link to this world">⧉</button></div>
-    <div class="row"><button id="scene">🎲 new <kbd>n</kbd></button><button id="clear">✕ clear <kbd>c</kbd></button></div>
+    <label class="pick"><span>land</span><select id="land" title="Landform for new worlds"></select></label>
+    <label class="pick"><span>sky</span><select id="sky" title="Sky and light for this world"></select></label>
+    <div class="row"><button id="scene" title="New world (Shift+R)">🎲 new <kbd>⇧R</kbd></button><button id="clear" title="Clear the world (Shift+C)">✕ clear <kbd>⇧C</kbd></button></div>
+    <button id="erupt" title="Make this world's volcanoes erupt (B)">🌋 erupt <kbd>b</kbd></button>
   </section>
   <section>
     <h2>Brush <b id="sizeVal">4</b></h2>
-    <input id="size" type="range" min="1" max="12" value="4" aria-label="brush size" title="Brush size ( [ and ] )">
+    <input id="size" type="range" min="1" max="12" value="4" aria-label="brush size" title="Brush size (Z smaller, X bigger)">
   </section>
   <section>
     <h2>Time &amp; sound</h2>
-    <div class="row tall"><button id="pause">⏸ pause <kbd>space</kbd></button><button id="mute">🔊 sound <kbd>m</kbd></button></div>
+    <div class="row tall"><button id="pause">⏸ pause <kbd>space</kbd></button><button id="mute">🔊 sound <kbd>q</kbd></button></div>
   </section>
   <section id="mp">
     <h2>Multiplayer</h2>
@@ -277,6 +295,7 @@ function prime(j){if(!life[j])life[j]=2+rnd()*5|0;}
 function detonate(i){
   const cx=i%W,cy=(i/W)|0,R=Math.round((6+(rnd()*2|0))*S);
   clr(i);
+  for(const v of volcs)if(!v.e&&Math.abs(cx-v.x)<v.cr+u(10)&&cy>v.y-u(6))startErupt(v); // a blast in the throat sets it off
   for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
     const d2=dx*dx+dy*dy;if(d2>R*R)continue;
     const x=cx+dx,y=cy+dy;if(x<0||x>=W||y<0||y>=H)continue;
@@ -299,6 +318,33 @@ function detonate(i){
     const v=(2+rnd()*3)*S/Math.sqrt(m);launch(cx,cy,EMBER,ax*v,ay*v-1.5*S);
   }
   shake=Math.min(14,shake+1.2);flash=Math.min(1,flash+.18);booms++;
+}
+/* ---------- volcanoes ---------- */
+// Each generated volcano remembers its vent. Active ones erupt on their own every 30-120 s; any
+// volcano erupts when you press erupt or set off gunpowder near it. An eruption throws a fountain
+// of lava and embers out of the vent for a few seconds. All of it runs on the shared PRNG, so
+// every player sees the same eruption.
+let volcs=[]; // {x, y: crater top, cr: crater radius, a: active, t: ticks to next eruption, e: eruption ticks left}
+function startErupt(v){if(v.e)return;v.e=200+(rnd()*220|0);v.a=1;booms+=6;}
+function eruptAll(){for(const v of volcs)startErupt(v);}
+function volcanoStep(){
+  for(const v of volcs){
+    if(v.e>0){
+      let y=Math.max(1,v.y-u(14)); // the vent: first solid or liquid cell down the centre line
+      while(y<H-1&&(g[y*W+v.x]===E||GAS[g[y*W+v.x]]))y++;
+      const pw=v.e>60?1:.4+v.e/100,n=1+(rnd()*u(3)|0);
+      for(let k=0;k<n;k++){
+        const x=Math.max(0,Math.min(W-1,v.x+((rnd()-.5)*v.cr*1.4|0)));
+        launch(x,y-1,rnd()<.18?EMBER:LAVA,(rnd()-.5)*2.6*S,-(1.5+rnd()*2.6)*S*pw);
+      }
+      if(rnd()<.6){const sx=v.x+((rnd()-.5)*v.cr*2|0),sy=y-u(3)-(rnd()*u(6)|0);if(sx>=0&&sx<W&&sy>0&&g[sy*W+sx]===E)mk(sy*W+sx,SMOKE);}
+      shake=Math.min(5,shake+.3);
+      if(--v.e===0)v.t=0;
+    }else if(v.a){
+      if(!v.t)v.t=1800+(rnd()*5400|0);
+      else if(--v.t===0)startErupt(v);
+    }
+  }
 }
 function stepParts(){
   for(let k=parts.length-1;k>=0;k--){
@@ -382,6 +428,7 @@ function update(x,y,i,t){
         const nx=x+DX[k],ny=y+DY[k];
         if(nx<0||nx>=W||ny<0||ny>=H)continue;
         const n=ny*W+nx,tn=g[n];
+        if(tn===WATER){if(rnd()<.45)mk(n,ACID);continue;} // acid poisons water: a whole lake turns, a ripple at a time
         if(tn===E||tn===STONE||tn===ACID||tn===WATER||tn===ICE||tn===LAVA||tn===CLONE||tn===VOID||GAS[tn])continue;
         if(rnd()<.1){clr(n);if(rnd()<.4){mk(i,SMOKE);return;}}
       }
@@ -449,6 +496,7 @@ function step(){
       update(x,y,i,t);
     }
   }
+  if(volcs.length)volcanoStep();
 }
 
 /* ---------- world building ---------- */
@@ -467,13 +515,14 @@ function wipe(){g.fill(0);life.fill(0);shade.fill(0);parts.length=0;}
 let curSeed='';
 // Build the world for `seed` (or a fresh random seed). Everything generated here,
 // down to per-pixel shading, comes from the seeded PRNG, so a seed always rebuilds the same world.
-function scene(seed,w,h){
+function scene(seed,w,h,land){
   seed=String(seed??'').trim().slice(0,32)||randomSeed();
   if(w)allocWorld(w,h||160); // a given size (old links without h were 160 rows)
   else allocWorld(...pickDims()); // a new world takes the shape and detail of the current window
-  curSeed=seed;
-  rs=hashSeed(seed)|0;build();
+  curSeed=seed;curLand=LANDS.includes(land)?land:'';
+  rs=hashSeed(seed)|0;build(curLand);
   rs=randomU32()|0; // how the world plays out afterwards stays unpredictable
+  makeSky();
   showSeed(seed);
 }
 /* ---------- procedural world generation ---------- */
@@ -510,11 +559,16 @@ function blob(cx,cy,r,t,rough=.35,onlyEmpty=false){
     if(d<1-rough+rough*2*n(x,y))onlyEmpty?putE(x,y,t):put(x,y,t);
   }
 }
-let worldName='';
-function build(){
-  wipe();
-  const STYLES=['rolling hills','jagged peaks','archipelago','canyon','mesas','dune sea','caverns','sky isles','badlands'];
-  const style=choose(STYLES);
+let worldName='',worldTemp=.5,curLand='';
+const STYLES=['rolling hills','jagged peaks','archipelago','canyon','mesas','dune sea','caverns','sky isles','badlands'];
+const LANDS=[...STYLES,'ocean'];
+function build(land){
+  wipe();volcs=[];
+  let style=choose(STYLES);
+  // a chosen landform wins; otherwise about 1 seed in 9 is an ocean world (decided from the seed
+  // text, not the PRNG, so every other seed builds exactly the world it always did)
+  if(LANDS.includes(land))style=land;
+  else if(hashSeed(curSeed+'|ocean')%9===0)style='ocean';
   const temp=rnd(),cold=temp<.24,hot=temp>.76;
   const climate=cold?choose(['frozen','glacial','snowbound']):hot?choose(['scorched','volcanic','arid']):choose(['temperate','lush','misty','mild']);
   worldName=style+' · '+climate;
@@ -533,6 +587,7 @@ function build(){
     case 'sky isles': base=ri(10,18);amp=ri(5,14);break;
     case 'caverns': base=ri(72,100);amp=ri(10,28);sandDepth=ri(2,6);break;
     case 'badlands': amp=ri(25,50);sandDepth=ri(1,4);break;
+    case 'ocean': base=ri(4,10);amp=ri(45,75);sandDepth=ri(5,12);break;
   }
   const top=new Int16Array(W);
   let minH=1e9,maxH=0,sumH=0;
@@ -540,8 +595,9 @@ function build(){
     let n=wA*nA(x)+(1-wA)*nB(x)+.1*(nC(x)-.5);
     if(style==='jagged peaks'){const r=1-Math.abs(2*nP(x)-1),r2=1-Math.abs(2*nB(x)-1);n=Math.pow(r,2.5)*.7+r2*r2*.2+.25*nA(x)*r+.08*nC(x);}
     else if(style==='dune sea')n=.45*nA(x)+.55*Math.pow(1-Math.abs(2*nB(x)-1),1.5);
+    else if(style==='ocean')n=Math.pow(nA(x),2.4)*.8+.3*Math.pow(nP(x),3)+.06*nC(x); // deep seabed, a few islands
     else if(style==='mesas'||style==='badlands'){const s=style==='mesas'?steps:steps+3,q=Math.floor(n*s)/s;n=q+(n-q)*(style==='mesas'?.12:.35);}
-    let h=(base+amp*n+tilt*(x/W-.5))*S;
+    let h=(base+amp*n+(style==='ocean'?0:tilt)*(x/W-.5))*S;
     if(style==='canyon')h-=(base+amp*.5)*S*.92*Math.exp(-Math.pow((x-canX)/canW,4));
     h=Math.max(u(5),Math.min(H-u(22),h))|0;
     top[x]=H-h;minH=Math.min(minH,h);maxH=Math.max(maxH,h);sumH+=h;
@@ -606,15 +662,29 @@ function build(){
 
   /* --- sea / lakes --- */
   let seaY=H+1;
-  if(style==='archipelago')seaY=H-(minH+(maxH-minH)*(.4+rnd()*.2)|0);
+  if(style==='ocean'){const hs=Array.from(top,t=>H-t).sort((a,b)=>a-b);seaY=Math.max(u(26),H-hs[Math.min(W-1,W*(.82+rnd()*.13)|0)]-ru(5,12));}
+  else if(style==='archipelago')seaY=H-(minH+(maxH-minH)*(.4+rnd()*.2)|0);
   else if(style!=='dune sea'&&rnd()<.6)seaY=H-(minH+(meanH-minH)*rnd()*.9|0)-1;
   else if(style==='dune sea'&&rnd()<.3)seaY=H-minH-ru(2,4); // oasis
   let seaT=WATER;
   if(hot&&rnd()<.45)seaT=LAVA;else if(rnd()<.07)seaT=ACID;else if(rnd()<.07)seaT=OIL;
+  if(style==='ocean')seaT=WATER;
   for(let x=0;x<W;x++)for(let y=Math.max(0,seaY);y<top[x];y++)if(g[y*W+x]===E)mk(y*W+x,seaT);
   if(cold&&seaT===WATER){
     const th=ru(1,4);
     for(let x=0;x<W;x++)for(let y=seaY;y<seaY+th&&y<top[x];y++)if(rnd()<.9)mk(y*W+x,ICE);
+  }
+  if(style==='ocean'){ // coral: little branching growths along the seabed
+    for(let k=ri(8,18)*S|0;k>0;k--){
+      const x=ri(2,W-3),y0=top[x];if(y0-seaY<u(10))continue;
+      const hue=ri(0,5),h=ru(3,9);let cx=x;
+      for(let d=1;d<=h;d++){
+        if(rnd()<.35)cx+=rnd()<.5?1:-1;
+        const yy=y0-d;if(!inb(cx,yy))break;
+        const i=yy*W+cx;if(g[i]===WATER){mk(i,FLOWER);life[i]=hue;}
+        if(rnd()<.3){const xx=cx+(rnd()<.5?1:-1);if(inb(xx,yy)&&g[yy*W+xx]===WATER){mk(yy*W+xx,FLOWER);life[yy*W+xx]=hue;}}
+      }
+    }
   }
   const dry=x=>top[x]<seaY-1;
   // surface cover: grass tufts in mild worlds, snowcaps in cold ones
@@ -688,6 +758,7 @@ function build(){
         for(let y=peak+cr;y<H-u(8);y++)if(at(x,y)===STONE){for(let a=0;a<u(1);a++)put(x+a,y,LAVA);if(rnd()<.5)put(x+u(1),y,LAVA);}
         blob(x,ri(H-u(22),H-u(10)),ru(4,8),LAVA,.3);
       }else if(rnd()<.5)blob(x,peak+cr+u(2),cr-u(1),WATER,.1,true);
+      volcs.push({x,y:peak,cr,a:active?1:0,t:0,e:0});
     },
     spring(){
       const x=findSpot(u(6));if(x<0)return;claim(x,u(6));
@@ -781,7 +852,33 @@ function build(){
     for(let yy=top[lx];yy<top[lx]+3;yy++){put(lx-1,yy,STONE);put(lx+1,yy,STONE);}put(lx,top[lx]+3,STONE);put(lx,top[lx]+2,VOID);}
   // drifting seeds in mild worlds
   if(!cold&&!hot)for(let k=ri(0,16);k>0;k--){const x=ri(0,W-1);if(dry(x))putE(x,ri(u(10),Math.max(u(10)+1,top[x]-u(6))),SEED);}
-  makeSky(temp);
+  worldTemp=temp;
+  findGround();
+}
+// How far daylight reaches into the backdrop: it falls freely down through open air, costs a little
+// to travel sideways or up, and a lot to pass through rock. Open hollows (under arches, floating
+// rocks, canyons) stay sky; caves darken the further they are from an opening; digging into a hill
+// reveals rock wall. Measured once when the world is made.
+let CAVE=new Uint8Array(N);
+function findGround(){
+  const dist=new Uint16Array(N).fill(65535),B=[];for(let k=0;k<=4;k++)B.push([]);
+  const open=t=>t===E||GAS[t]||LIQ[t]||t===WOOD||t===PLANT||t===FLOWER||t===SPROUT||t===SEED||t===FIRE;
+  for(let x=0;x<W;x++){const c=open(g[x])?0:4;dist[x]=c;B[c].push(x);}
+  const lo=u(5),span=u(12);
+  for(let d=0,done=0;done<N&&d<65535;d++){
+    const q=B[d%5];if(!q.length){if(B.every(b=>!b.length))break;continue;}
+    B[d%5]=[];
+    for(const i of q){
+      if(dist[i]!==d)continue;done++;
+      const x=i%W,y=(i/W)|0,ai=open(g[i]);
+      for(let k=0;k<4;k++){
+        const nx=x+DX[k],ny=y+DY[k];if(nx<0||nx>=W||ny<0||ny>=H)continue;
+        const n=ny*W+nx,c=open(g[n])?(ai&&DY[k]===1?0:1):4,nd=d+c;
+        if(nd<dist[n]){dist[n]=nd;if(c===0)q.push(n);else B[nd%5].push(n);}
+      }
+    }
+  }
+  for(let i=0;i<N;i++){const v=(dist[i]-lo)/span;CAVE[i]=v<=0?0:v>=1?255:v*255|0;}
 }
 
 /* ---------- rendering ---------- */
@@ -803,19 +900,81 @@ for(let t=1;t<NT;t++){
 }
 const FIRECOL=[col(170,40,20),col(235,80,20),col(255,150,30),col(255,225,120)];
 const FL=[col(255,110,170),col(255,214,70),col(245,245,250),col(180,120,255),col(255,150,60),col(110,220,235)];
-let BG=new Uint32Array(H);
-let STAR=new Uint32Array(N);
-// sky tint follows the climate: icy blue, ember dusk, or anything in between
-function makeSky(temp){
-  const hue=rnd(),r0=6+temp*22+hue*10,g0=8+(1-Math.abs(temp-.5))*14,b0=16+(1-temp)*26+(1-hue)*8;
-  const glow=temp>.76?[60,18,6]:temp<.24?[10,30,46]:[rnd()*30,rnd()*30,rnd()*36];
-  for(let y=0;y<H;y++){const k=y/H,k2=k*k;BG[y]=col(r0+glow[0]*k2+10*k,g0+glow[1]*k2+12*k,b0+glow[2]*k2+18*k);}
-  STAR.fill(0);
-  for(let k=0;k<90*S*S;k++){
-    const y=rnd()*rnd()*H*.8|0,v=70+rnd()*120|0;
-    STAR[y*W+(rnd()*W|0)]=col(v,v,v+30);
-  }
+/* ---------- skies and light ---------- */
+// The sky is drawn behind every empty cell, and each sky casts its own light on the world (a tint on
+// every material except glowing ones). It's render-only: it never touches the simulation, uses its
+// own PRNG, and every machine rebuilds it from (seed, sky, size). The seed picks one to suit the
+// climate unless you choose one from the sky menu.
+const SKIES={
+  night: {label:'starry night',top:[5,6,18],bot:[22,26,52],stars:1,light:[.8,.84,1]},
+  aurora:{label:'aurora',top:[3,8,18],bot:[10,28,40],stars:.8,aurora:1,light:[.78,.95,.92]},
+  sunset:{label:'sunset',top:[34,22,64],mid:[190,80,74],bot:[255,176,92],stars:.12,sun:[.84,.11,[255,214,140]],light:[1.08,.88,.74]},
+  dawn:  {label:'dawn',top:[52,80,150],mid:[226,148,160],bot:[255,212,170],stars:.04,sun:[.9,.08,[255,244,210]],light:[1.02,.95,.93]},
+  day:   {label:'clear day',top:[56,126,226],bot:[160,210,250],sun:[.17,.05,[255,252,228]],clouds:.45,light:[1.04,1.04,1.04]},
+  storm: {label:'storm',top:[32,36,44],bot:[84,90,102],clouds:1,light:[.7,.74,.8]},
+  blood: {label:'blood moon',top:[14,3,8],bot:[62,12,20],stars:.5,moon:[.2,.07,[236,72,58]],light:[.98,.62,.6]},
+  nebula:{label:'nebula',top:[6,4,16],bot:[16,8,30],stars:1.8,nebula:1,light:[.86,.8,1]},
+  toxic: {label:'toxic haze',top:[8,22,14],bot:[70,102,34],haze:1,stars:.2,light:[.86,1.04,.72]},
+};
+const SKY_POOL={cold:['night','aurora','aurora','day','storm','dawn','nebula'],hot:['sunset','sunset','blood','day','toxic','night','dawn'],
+  mild:['night','night','day','day','sunset','dawn','storm','aurora','nebula','toxic','blood']};
+let SKY=new Uint32Array(N),skyName='night',skyPick='auto';
+function skyRng(str){let a=hashSeed(str)|0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function skyNoise(R,sc){
+  const nx=(W/sc|0)+3,ny=(H/sc|0)+3,v=new Float32Array(nx*ny);for(let k=0;k<v.length;k++)v[k]=R();
+  return (x,y)=>{const fx=x/sc,fy=y/sc,kx=fx|0,ky=fy|0,sx=smooth(fx-kx),sy=smooth(fy-ky),i=ky*nx+kx;
+    const a=v[i]+(v[i+1]-v[i])*sx,b=v[i+nx]+(v[i+nx+1]-v[i+nx])*sx;return a+(b-a)*sy;};
 }
+function makeSky(){
+  if(skyPick!=='auto'&&SKIES[skyPick])skyName=skyPick;
+  else{const pool=SKY_POOL[worldTemp<.24?'cold':worldTemp>.76?'hot':'mild'];skyName=pool[skyRng(curSeed+'|sky')()*pool.length|0];}
+  const P=SKIES[skyName],R=skyRng(curSeed+'|'+skyName);
+  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+  const grad=t=>P.mid?(t<.6?mix(P.top,P.mid,t/.6):mix(P.mid,P.bot,(t-.6)/.4)):mix(P.top,P.bot,t*t*.6+t*.4);
+  const cl1=P.clouds?skyNoise(R,38*S):null,cl2=P.clouds?skyNoise(R,11*S):null;
+  const au1=P.aurora?skyNoise(R,55*S):null,au2=P.aurora?skyNoise(R,7*S):null;
+  const nb1=P.nebula?skyNoise(R,46*S):null,nb2=P.nebula?skyNoise(R,15*S):null,nb3=P.nebula?skyNoise(R,26*S):null;
+  const hz=P.haze?skyNoise(R,28*S):null,mn=P.moon?skyNoise(R,4*S):null;
+  const disc=P.sun||P.moon,dx=disc?(.15+R()*.7)*W:0,dy=disc?disc[0]*H:0,dr=disc?Math.max(3,disc[1]*H):1;
+  for(let y=0,i=0;y<H;y++){
+    const t=y/H,base=grad(t);
+    for(let x=0;x<W;x++,i++){
+      let r=base[0],gg=base[1],b=base[2];
+      const dth=((x*7+y*13)&3)-1.5;r+=dth;gg+=dth;b+=dth; // ordered dither: no banding
+      if(au1){const w=au1(x,0),band=Math.exp(-Math.pow((t-(.14+.24*w))*8,2)),st=.35+.65*au2(x,y*.12);
+        r+=band*st*45*au2(x+77,3);gg+=band*st*150;b+=band*st*(60+70*w);}
+      if(nb1){const m=Math.max(0,nb1(x,y)-.42)*2.2*(1-t*.5),c=nb2(x,y);r+=m*150*c;gg+=m*(30+60*nb3(x,y));b+=m*(170*(1-c)+50);}
+      if(hz){const h=hz(x,y)*(.35+t);r+=h*22;gg+=h*48;b+=h*6;}
+      if(disc){const e=Math.hypot(x-dx,y-dy)/dr,c=disc[2];
+        if(e<1){const k=P.moon?.82+.25*mn(x,y):1;r=c[0]*k;gg=c[1]*k;b=c[2]*k;}
+        else{const gl=Math.exp(-(e-1)*(P.moon?2.2:1.2))*(P.moon?.35:.55);r+=(c[0]-r)*gl;gg+=(c[1]-gg)*gl;b+=(c[2]-b)*gl;}}
+      if(cl1){const c=cl1(x,y)*.7+cl2(x,y)*.3,m=Math.min(1,Math.max(0,(c-(.62-.22*P.clouds))*6))*(1-t*.55);
+        const cc=P.clouds>.9?[64+40*c,68+40*c,78+40*c]:[236,240,248];r+=(cc[0]-r)*m;gg+=(cc[1]-gg)*m;b+=(cc[2]-b)*m;}
+      SKY[i]=col(cl(r),cl(gg),cl(b));
+    }
+  }
+  if(P.stars)for(let k=0,n=90*S*S*P.stars|0;k<n;k++){
+    const y=R()*R()*H*.8|0,x=R()*W|0,v=90+R()*165|0,c=SKY[y*W+x];
+    if((c&255)+(c>>8&255)<300)SKY[y*W+x]=col(v,v,Math.min(255,v+30)); // not on the sun or clouds
+  }
+  // underground pockets (below each column's ground line) get a dark rock-wall backdrop, not open sky
+  const L=P.light;
+  for(let i=0;i<N;i++){
+    if(!CAVE[i])continue;
+    const c=SKY[i],k=CAVE[i]/255,m=1-.86*k,n=(((i%W)*3+((i/W)|0)*5)&7)-3;
+    SKY[i]=col(cl((c&255)*m+(18+n)*L[0]*k),cl((c>>8&255)*m+(15+n)*L[1]*k),cl((c>>16&255)*m+(17+n)*L[2]*k));
+  }
+  setLight(P.light);
+  if(uiReady)updateSkyUI();
+}
+// world colours under this sky's light; lava, embers and fire keep their own glow
+const LPAL=[],LFL=new Uint32Array(6);
+function tint(c,L){return col(cl((c&255)*L[0]),cl((c>>8&255)*L[1]),cl((c>>16&255)*L[2]));}
+function setLight(L){
+  for(let t=1;t<NT;t++){LPAL[t]=new Uint32Array(16);for(let k=0;k<16;k++)LPAL[t][k]=t===LAVA||t===EMBER?PAL[t][k]:tint(PAL[t][k],L);}
+  for(let k=0;k<6;k++)LFL[k]=tint(FL[k],L);
+}
+setLight([1,1,1]);
 
 const cv=document.getElementById('c'),gv=document.getElementById('glow');
 const ctx=cv.getContext('2d'),gtx=gv.getContext('2d');
@@ -829,7 +988,7 @@ function allocWorld(w,h){
   SPREAD[WATER]=u(5);SPREAD[OIL]=u(3);SPREAD[ACID]=u(4);SPREAD[LAVA]=u(1);
   if(w===W&&h===H)return;
   W=w;H=h;N=W*H;
-  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);STAR=new Uint32Array(N);BG=new Uint32Array(H);
+  g=new Uint8Array(N);life=new Uint8Array(N);shade=new Uint8Array(N);tick=new Uint8Array(N);SKY=new Uint32Array(N);CAVE=new Uint8Array(N);
   cv.width=gv.width=W;cv.height=gv.height=H;
   img=ctx.createImageData(W,H);gim=gtx.createImageData(W,H);
   d32=new Uint32Array(img.data.buffer);g32=new Uint32Array(gim.data.buffer);
@@ -839,19 +998,18 @@ function allocWorld(w,h){
 function render(){
   const ph=fr>>2;
   for(let y=0,i=0;y<H;y++){
-    const bg=BG[y];
     for(let x=0;x<W;x++,i++){
       const t=g[i];let c,glow=0;
-      if(t===E)c=STAR[i]||bg;
+      if(t===E)c=SKY[i];
       else if(t===FIRE){const l=life[i]/S;c=FIRECOL[l>40?3:l>24?2:l>10?1:0];glow=c;}
-      else if(t===SMOKE||t===STEAM){const l=(life[i]/S)>>3;c=PAL[t][l>15?15:l];}
-      else if(t===FLOWER)c=FL[life[i]%6];
+      else if(t===SMOKE||t===STEAM){const l=(life[i]/S)>>3;c=LPAL[t][l>15?15:l];}
+      else if(t===FLOWER)c=LFL[life[i]%6];
       else if(t===LAVA||t===WATER||t===ACID||t===VOID||t===EMBER){
-        let k=(shade[i]+ph)&31;if(k>15)k=31-k;c=PAL[t][k];
+        let k=(shade[i]+ph)&31;if(k>15)k=31-k;c=LPAL[t][k];
         if(t===LAVA||t===EMBER)glow=c;
       }
       else if(t===POWDER&&life[i]){c=FIRECOL[2+(fr&1)];glow=c;}
-      else c=PAL[t][shade[i]&15];
+      else c=LPAL[t][shade[i]&15];
       d32[i]=c;g32[i]=glow;
     }
   }
@@ -859,16 +1017,18 @@ function render(){
     const x=Math.round(p.x),y=Math.round(p.y);if(x<0||x>=W||y<0||y>=H)continue;
     const i=y*W+x,t=p.t;
     if(t===EMBER||t===FIRE){d32[i]=g32[i]=FIRECOL[2+(Math.random()*2|0)];}
-    else{d32[i]=PAL[t][6+(i&7)];if(t===LAVA)g32[i]=d32[i];}
+    else{d32[i]=LPAL[t][6+(i&7)];if(t===LAVA)g32[i]=d32[i];}
   }
   ctx.putImageData(img,0,0);gtx.putImageData(gim,0,0);
 }
 
 /* ---------- UI ---------- */
+// Shortcuts all sit under the left hand (mouse stays in the right): the material's own letter when
+// it's on the left side of the keyboard, otherwise the number row.
 const TOOLS=[
-  [SAND,'sand','1'],[WATER,'water','2'],[STONE,'stone','3'],[WOOD,'wood','4'],[FIRE,'fire','5'],
-  [PLANT,'plant','6'],[SEED,'seed','7'],[OIL,'oil','8'],[LAVA,'lava','9'],[ACID,'acid','0'],
-  [ICE,'ice','q'],[POWDER,'gunpowder','w'],[STEAM,'steam','r'],[CLONE,'cloner','t'],[VOID,'void','y'],[ERASE,'eraser','e']
+  [SAND,'sand','s'],[WATER,'water','w'],[STONE,'stone','r'],[WOOD,'wood','4'],[FIRE,'fire','f'],
+  [PLANT,'plant','5'],[SEED,'seed','d'],[OIL,'oil','1'],[LAVA,'lava','2'],[ACID,'acid','a'],
+  [ICE,'ice','3'],[POWDER,'gunpowder','g'],[STEAM,'steam','t'],[CLONE,'cloner','c'],[VOID,'void','v'],[ERASE,'eraser','e']
 ];
 const SOLID=new Set([STONE,WOOD,ICE,CLONE,VOID,PLANT]);
 let sel=SAND,brush=4,paused=false,down=false,erasing=false,px=0,py=0;
@@ -886,7 +1046,8 @@ for(const [label,types] of GROUPS){
     b.onclick=()=>pick(t);grp.appendChild(b);btns.set(t,b);
   }
 }
-function pick(t){sel=t;for(const [k,b] of btns)b.classList.toggle('on',k===t);}
+var uiReady=false; // set once the stage/ring elements exist
+function pick(t){sel=t;for(const [k,b] of btns)b.classList.toggle('on',k===t);if(uiReady)updateRing();}
 pick(SAND);
 // Every change to the world is an "op" applied inside a tick, never straight from an event
 // handler, so in multiplayer each player applies the same ops at the same tick.
@@ -909,8 +1070,10 @@ function stroke(x0,y0,x1,y1,t,b){
 }
 function applyOp(o){
   if(o.k==='p')stroke(o.x0,o.y0,o.x1,o.y1,o.t,o.b);
-  else if(o.k==='c')wipe();
-  else if(o.k==='s')scene(o.seed,o.w,o.h);
+  else if(o.k==='c'){wipe();CAVE.fill(0);makeSky();}
+  else if(o.k==='s')scene(o.seed,o.w,o.h,o.land);
+  else if(o.k==='k'){skyPick=o.v;makeSky();showSeed(curSeed);}
+  else if(o.k==='v')eruptAll();
 }
 const TOOLSET=new Set(TOOLS.map(t=>t[0]));
 function validOp(o){ // ops from other players are checked before they touch the world
@@ -921,15 +1084,18 @@ function validOp(o){ // ops from other players are checked before they touch the
   if(o.k==='c')return {k:'c'};
   if(o.k==='s'){
     const ok=I(o.h,H_MIN,H_MAX)&&I(o.w,wMin(o.h),wMax(o.h));
-    return {k:'s',seed:String(o.seed??'').slice(0,32),w:ok?o.w:0,h:ok?o.h:0};
+    return {k:'s',seed:String(o.seed??'').slice(0,32),w:ok?o.w:0,h:ok?o.h:0,land:LANDS.includes(o.land)?o.land:''};
   }
+  if(o.k==='k'&&(o.v==='auto'||Object.hasOwn(SKIES,o.v)))return {k:'k',v:o.v};
+  if(o.k==='v')return {k:'v'};
   return null;
 }
 let pending=[]; // ops waiting for the next tick (host / solo)
 function localOp(o){if(net.mode==='client')net.outbox.push(o);else pending.push(o);}
 const brushR=()=>Math.max(1,Math.round(brush*S)); // the brush slider is in 160-row cells too
 const brushOp=(x0,y0,x1,y1)=>({k:'p',x0,y0,x1,y1,t:erasing?ERASE:sel,b:brushR()});
-function requestScene(seed,w,h){localOp(w?{k:'s',seed:String(seed??''),w,h}:{k:'s',seed:String(seed??'')});}
+let landPref=''; // landform for new worlds ('' = let the seed decide)
+function requestScene(seed,w,h){const o={k:'s',seed:String(seed??''),land:landPref};if(w){o.w=w;o.h=h;}localOp(o);}
 
 const stage=document.getElementById('stage');
 // topLevel: we own the URL (not inside an iframe such as itch.io) -> seeds/invites go in the link.
@@ -981,59 +1147,91 @@ stage.addEventListener('pointerdown',e=>{
   // is inside a frame (itch.io, a preview pane) pull focus into that frame.
   const ae=document.activeElement;if(ae&&ae!==stage&&ae!==document.body&&ae.blur)ae.blur();
   try{window.focus();stage.focus({preventScroll:true});}catch(err){}
-  down=true;erasing=e.button===2;[px,py]=pos(e);myCur=[px,py];
+  down=true;erasing=e.button===2;[px,py]=pos(e);myCur=[px,py];updateRing();
   localOp(brushOp(px,py,px,py));
 });
 stage.addEventListener('pointermove',e=>{
-  const [x,y]=pos(e);myCur=[x,y];
+  const [x,y]=pos(e);myCur=[x,y];updateRing();
   if(!down)return;
   localOp(brushOp(px,py,x,y));
   px=x;py=y;
 });
-const up=()=>{down=false;erasing=false;};
+const up=()=>{down=false;erasing=false;updateRing();};
 stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
-stage.addEventListener('pointerleave',()=>{if(!down)myCur=[-1,-1];});
+stage.addEventListener('pointerleave',()=>{if(!down){myCur=[-1,-1];updateRing();}});
+// your own brush outline: material colour normally, a dashed red ring (and eraser pointer) when erasing
+const ringEl=document.getElementById('ring');
+function updateRing(){
+  const er=erasing||sel===ERASE;
+  stage.classList.toggle('erasing',er);
+  if(myCur[0]<0){ringEl.style.display='none';return;}
+  const d=(2*brushR()-1)/W*100,bc=BASE[sel]||[255,255,255];
+  ringEl.style.display='block';ringEl.classList.toggle('erase',er);
+  ringEl.style.left=(myCur[0]+.5)/W*100+'%';ringEl.style.top=(myCur[1]+.5)/H*100+'%';
+  ringEl.style.width=d+'%';ringEl.style.height=d*W/H+'%';
+  ringEl.style.borderColor=er?'':`rgb(${bc[0]},${bc[1]},${bc[2]})`;
+}
+uiReady=true;
+const toastEl=document.getElementById('toast');let toastT=0;
+function toast(msg){toastEl.textContent=msg;toastEl.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{toastEl.hidden=true;},2200);}
+// new world, clear, sky and landform change the whole shared world: in a room only the host may
+const isClient=()=>net.mode==='client';
+function hostOnly(what){if(!isClient())return true;toast('Only the host can '+what+'.');return false;}
 stage.addEventListener('contextmenu',e=>e.preventDefault());
 stage.addEventListener('wheel',e=>{e.preventDefault();setBrush(brush+(e.deltaY<0?1:-1));},{passive:false});
 const sizeEl=document.getElementById('size');
 const sizeVal=document.getElementById('sizeVal');
-function setBrush(v){brush=Math.max(1,Math.min(12,v));sizeEl.value=brush;sizeVal.textContent=brush;}
+function setBrush(v){brush=Math.max(1,Math.min(12,v));sizeEl.value=brush;sizeVal.textContent=brush;if(uiReady)updateRing();}
 sizeEl.oninput=()=>setBrush(+sizeEl.value);
 const pauseBtn=document.getElementById('pause');
 function setPaused(v){paused=!!v;pauseBtn.firstChild.textContent=paused?'▶ play ':'⏸ pause ';pauseBtn.classList.toggle('on',paused);}
 function togglePause(){if(net.mode!=='client')setPaused(!paused);} // the host owns pause
 pauseBtn.onclick=togglePause;
 const seedEl=document.getElementById('seed');
+const skySel=document.getElementById('sky'),landSel=document.getElementById('land');
+skySel.innerHTML='<option value="auto">from seed</option>'+Object.entries(SKIES).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+landSel.innerHTML='<option value="">from seed</option>'+LANDS.map(l=>`<option value="${l}">${l}</option>`).join('');
+function updateSkyUI(){const o0=skySel.options&&skySel.options[0];if(o0)o0.textContent=skyPick==='auto'?SKIES[skyName].label+' (seed)':'from seed';skySel.value=skyPick;landSel.value=landPref;
+  document.getElementById('erupt').disabled=!volcs.length;}
+skySel.onchange=()=>{const v=skySel.value;skySel.blur();if(!hostOnly('change the sky')){updateSkyUI();return;}localOp({k:'k',v});};
+landSel.onchange=()=>{const v=landSel.value;landSel.blur();if(!hostOnly('change the landform')){updateSkyUI();return;}landPref=v;requestScene('');};
 const biomeEl=document.getElementById('biome');
+function worldHash(){
+  return '#seed='+encodeURIComponent(curSeed)+'&w='+W+'&h='+H+(curLand?'&land='+encodeURIComponent(curLand):'')+(skyPick!=='auto'?'&sky='+skyPick:'');
+}
 function showSeed(s){
   seedEl.value=s;biomeEl.textContent=worldName;
-  if(topLevel&&net.mode==='off')try{history.replaceState(null,'','#seed='+encodeURIComponent(s)+'&w='+W+'&h='+H);}catch(e){}
+  if(topLevel&&net.mode==='off')try{history.replaceState(null,'',worldHash());}catch(e){}
 }
-document.getElementById('scene').onclick=()=>requestScene('');
+document.getElementById('scene').onclick=()=>{if(hostOnly('start a new world'))requestScene('');};
 seedEl.addEventListener('keydown',e=>{
-  if(e.key==='Enter'){requestScene(seedEl.value,W,H);seedEl.blur();}
+  if(e.key==='Enter'){if(hostOnly('change the seed'))requestScene(seedEl.value,W,H);seedEl.blur();}
   else if(e.key==='Escape'){seedEl.value=curSeed;seedEl.blur();}
 });
 seedEl.addEventListener('blur',()=>{if(!seedEl.value.trim())seedEl.value=curSeed;});
 document.getElementById('copy').onclick=async e=>{
   const b=e.currentTarget;
-  try{await navigator.clipboard.writeText(topLevel?location.href.split('#')[0]+'#seed='+encodeURIComponent(curSeed)+'&w='+W+'&h='+H:curSeed);b.textContent='✓';}
+  try{await navigator.clipboard.writeText(topLevel?location.href.split('#')[0]+worldHash():curSeed);b.textContent='✓';}
   catch(err){seedEl.select();b.textContent='⌘C';}
   setTimeout(()=>{b.textContent='⧉';},1200);
 };
-document.getElementById('clear').onclick=()=>localOp({k:'c'});
+document.getElementById('clear').onclick=()=>{if(hostOnly('clear the world'))localOp({k:'c'});};
+document.getElementById('erupt').onclick=erupt;
+function erupt(){if(!volcs.length){toast('No volcano in this world. Try another seed.');return;}localOp({k:'v'});}
 // A mouse click shouldn't leave a button focused: Enter/space would press it again.
 addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b&&e.detail>0)b.blur();});
 addEventListener('keydown',e=>{
   const tg=e.target;
   if(e.metaKey||e.ctrlKey||e.altKey||(tg&&tg.tagName==='INPUT'&&tg.type!=='range'))return;
   const k=(e.key||'').toLowerCase();
-  if(k===' '){e.preventDefault();togglePause();return;}
-  if(k==='c'){localOp({k:'c'});return;}
-  if(k==='n'){requestScene('');return;}
-  if(k==='m'){toggleMute();return;}
-  if(k==='['){setBrush(brush-1);return;}
-  if(k===']'){setBrush(brush+1);return;}
+  if(tg&&tg.tagName==='SELECT')return;
+  if(k===' '){e.preventDefault();if(isClient())toast('Only the host can pause.');else togglePause();return;}
+  if(e.shiftKey&&k==='r'){if(hostOnly('start a new world'))requestScene('');return;}  // R(eroll)
+  if(e.shiftKey&&k==='c'){if(hostOnly('clear the world'))localOp({k:'c'});return;}
+  if(k==='q'){toggleMute();return;}                                                       // q(uiet)
+  if(k==='z'||k==='['){setBrush(brush-1);return;}
+  if(k==='x'||k===']'){setBrush(brush+1);return;}
+  if(k==='b'){erupt();return;}                                                            // b(oom)
   const tool=TOOLS.find(t=>t[2]===k);
   if(tool)pick(tool[0]);
 });
@@ -1131,10 +1329,11 @@ const MP_PREFIX='cinderbox-v1-',MP_MAX=4,MP_COLORS=['#ffb347','#5fd3f3','#c39bff
 const net={mode:'off',peer:null,conns:[],conn:null,code:'',id:0,players:[],outbox:[],inbox:[],
   cursors:{},curDirty:false,awaiting:false,resyncs:0,lastCur:0,sentCur:''};
 const $=id=>document.getElementById(id);
+const HOST_ONLY=new Set(['c','s','k']); // clear, new world, sky: the host's call; clients' requests are dropped
 function snapshot(){
-  const stars=[];for(let i=0;i<N;i++)if(STAR[i])stars.push(i,STAR[i]);
   return {g:g.slice().buffer,life:life.slice().buffer,shade:shade.slice().buffer,tick:tick.slice().buffer,
-    w:W,h:H,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,bg:Array.from(BG),stars,
+    w:W,h:H,fr,rs,n:tickN,paused,seed:curSeed,name:worldName,land:curLand,sky:skyPick,temp:worldTemp,cave:CAVE.slice().buffer,
+    volcs:volcs.map(v=>[v.x,v.y,v.cr,v.a,v.t,v.e]),
     parts:parts.map(p=>[p.x,p.y,p.vx,p.vy,p.t,p.l])};
 }
 function loadSnapshot(s){
@@ -1142,12 +1341,15 @@ function loadSnapshot(s){
   g.set(new Uint8Array(s.g));life.set(new Uint8Array(s.life));shade.set(new Uint8Array(s.shade));tick.set(new Uint8Array(s.tick));
   fr=s.fr;rs=s.rs;tickN=s.n;
   parts.length=0;for(const p of s.parts)parts.push({x:p[0],y:p[1],vx:p[2],vy:p[3],t:p[4],l:p[5]});
-  BG.set(s.bg);STAR.fill(0);for(let k=0;k<s.stars.length;k+=2)STAR[s.stars[k]]=s.stars[k+1];
-  curSeed=s.seed;worldName=s.name;setPaused(s.paused);showSeed(s.seed);
+  volcs=(s.volcs||[]).map(v=>({x:v[0],y:v[1],cr:v[2],a:v[3],t:v[4],e:v[5]}));
+  curSeed=s.seed;curLand=s.land||'';skyPick=s.sky||'auto';worldTemp=s.temp??.5;
+  if(s.cave&&s.cave.byteLength===N)CAVE.set(new Uint8Array(s.cave));else findGround();
+  makeSky();worldName=s.name;setPaused(s.paused);showSeed(s.seed);
 }
 function stateHash(){
   let h=(2166136261^rs)>>>0;
   for(let i=0;i<N;i++)h=Math.imul(h^g[i]^(life[i]<<8),16777619);
+  for(const v of volcs)h=Math.imul(h^v.t^(v.e<<16)^(v.a<<30),16777619);
   return (h^parts.length)>>>0;
 }
 function loadScript(src){return new Promise((res,rej)=>{const e=document.createElement('script');e.src=src;e.onload=res;e.onerror=rej;document.head.appendChild(e);});}
@@ -1207,7 +1409,7 @@ function hostData(conn,d){
     conn.send({ty:'w',id,code:net.code,snap:snapshot()});
     sendPlayers();mpStatus(name+' joined');
   }else if(conn.pid==null)return;
-  else if(d.ty==='ops'&&Array.isArray(d.o)){for(const o of d.o.slice(0,120)){const v=validOp(o);if(v)pending.push(v);}}
+  else if(d.ty==='ops'&&Array.isArray(d.o)){for(const o of d.o.slice(0,120)){const v=validOp(o);if(v&&!HOST_ONLY.has(v.k))pending.push(v);}}
   else if(d.ty==='cur'){
     const x=d.x|0,y=d.y|0,b=Math.max(1,Math.min(32,d.b|0));
     net.cursors[conn.pid]=[x,y,b];net.curDirty=true;
@@ -1316,6 +1518,8 @@ function mpUI(){
   $('mpPlayers').innerHTML=net.players.map(p=>`<span class="pl"><i style="background:${p.color}"></i>${cleanName(p.name)}${p.id===net.id?' <small>(you)</small>':''}${p.id===0?' <small>host</small>':''}</span>`).join('');
   const client=net.mode==='client';
   pauseBtn.disabled=client;pauseBtn.title=client?'Only the host can pause':'';
+  for(const id of ['scene','clear','sky','land'])$(id).disabled=client;
+  seedEl.readOnly=client;seedEl.title=client?'Only the host can change the world':'';
   $('mpToggle').classList.toggle('on',live);
   $('mpToggle').firstChild.textContent=live?`👥 ${net.players.length} playing`:'👥 play together';
 }
@@ -1335,14 +1539,16 @@ $('mpInvite').onclick=async e=>{
   $('mpName').addEventListener('change',()=>{try{localStorage.setItem('cinderbox-name',$('mpName').value.trim());}catch(e){}});
 }
 addEventListener('beforeunload',()=>{if(net.peer)try{net.peer.destroy();}catch(e){}});
-let startSeed='',startRoom='',startW=0,startH=0;
+let startSeed='',startRoom='',startW=0,startH=0,startLand='';
 if(topLevel)try{
   const m=location.hash.match(/seed=([^&]*)/);if(m)startSeed=decodeURIComponent(m[1]);
   const w=location.hash.match(/[#&]w=(\d+)/);if(w&&m)startW=+w[1];
   const h=location.hash.match(/[#&]h=(\d+)/);if(h&&m)startH=+h[1];
   const r=location.hash.match(/room=([A-Za-z0-9]+)/);if(r)startRoom=r[1];
+  const l=location.hash.match(/[#&]land=([^&]*)/);if(l)startLand=landPref=decodeURIComponent(l[1]);
+  const k=location.hash.match(/[#&]sky=(\w+)/);if(k&&Object.hasOwn(SKIES,k[1]))skyPick=k[1];
 }catch(e){}
-scene(startSeed,startW,startH);
+scene(startSeed,startW,startH,startLand);
 if(startRoom){$('mpPanel').hidden=false;$('mpCode').value=startRoom.toUpperCase();mpJoin(startRoom);}
 requestAnimationFrame(frame);
 </script>
