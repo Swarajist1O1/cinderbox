@@ -8,100 +8,148 @@
   :root { --bg:#0b0d13; --panel:#141824; --line:#252b3d; --ink:#e8e6df; --dim:#8b90a3; --accent:#ffb347; }
   * { box-sizing:border-box; }
   html,body { margin:0; color:var(--ink);
-    font:14px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+    font:13px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
   html.standalone, html.standalone body { background:var(--bg); }
-  html.standalone body { padding:14px 16px 18px; }
   html:not(.standalone) { --ink:var(--foreground,#e8e6df); --dim:var(--muted-foreground,#8b90a3);
     --panel:var(--card,#141824); --line:var(--border,#252b3d); }
-  body { display:flex; flex-direction:column; align-items:center; gap:10px; padding:4px 0 8px; }
-  header { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; justify-content:center; }
-  h1 { margin:0; font-size:20px; letter-spacing:.18em; text-transform:uppercase; color:var(--accent);
+  h1 { margin:0; font-size:18px; letter-spacing:.18em; text-transform:uppercase; color:var(--accent);
     text-shadow:0 0 18px rgba(255,140,40,.55); }
-  header span { color:var(--dim); font-size:12px; }
+  h2 { margin:0 0 6px; font-size:10px; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:var(--dim);
+    display:flex; justify-content:space-between; }
+  h2 b { color:var(--ink); font-weight:400; letter-spacing:0; }
   #stage { position:relative; width:100%; aspect-ratio:8/5; flex:none;
     border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#000;
     box-shadow:0 20px 60px rgba(0,0,0,.6), 0 0 0 4px #0f121b; touch-action:none; cursor:crosshair; }
+  #stage:focus { outline:none; }
   #stage canvas { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; display:block; }
   #glow { filter:blur(9px) brightness(1.7) saturate(1.3); mix-blend-mode:screen; pointer-events:none; opacity:.9; }
-  #palette { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-width:100%; }
   button { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line);
-    border-radius:8px; padding:5px 10px 5px 8px; cursor:pointer; display:flex; align-items:center; gap:7px;
-    transition:transform .08s, border-color .12s, background .12s; }
-  button:hover { border-color:#3b4563; transform:translateY(-1px); }
+    border-radius:7px; padding:4px 9px 4px 8px; cursor:pointer; display:flex; align-items:center; gap:7px;
+    transition:border-color .12s, background .12s; white-space:nowrap; }
+  button:hover { border-color:#3b4563; background:#1a1f2e; }
   button.on { border-color:var(--accent); background:#221c14; box-shadow:0 0 0 1px var(--accent) inset; }
-  button i { width:12px; height:12px; border-radius:3px; display:inline-block; box-shadow:0 0 0 1px rgba(255,255,255,.12) inset; }
-  button kbd { color:var(--dim); font-size:10px; }
-  #controls { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:center; color:var(--dim); font-size:12px; }
-  #controls label { display:flex; align-items:center; gap:8px; }
-  input[type=range] { accent-color:var(--accent); width:110px; }
-  .seedbox { display:flex; align-items:center; gap:6px; }
-  #seed { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:8px;
-    padding:5px 8px; width:11ch; text-align:center; letter-spacing:.08em; }
-  #seed:focus { outline:none; border-color:var(--accent); }
-  #biome { color:var(--accent); white-space:nowrap; }
-  #fps { min-width:92px; text-align:right; font-variant-numeric:tabular-nums; }
-  button:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button i { width:11px; height:11px; border-radius:3px; flex:none; display:inline-block; box-shadow:0 0 0 1px rgba(255,255,255,.12) inset; }
+  kbd { color:var(--dim); font:inherit; font-size:10px; }
+  input { font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:7px; padding:4px 8px; min-width:0; }
+  input:focus { outline:none; border-color:var(--accent); }
+  input[type=range] { accent-color:var(--accent); width:100%; padding:0; border:0; margin:4px 0 0; }
+  .hint { color:var(--dim); font-size:11px; margin:0; text-align:center; }
+  .row { display:flex; gap:6px; }
+  #seed { width:11ch; text-align:center; letter-spacing:.08em; }
+  #copy { flex:none; padding:4px 8px; }
+  #biome { color:var(--accent); }
+  #fps { color:var(--dim); font-size:10px; font-variant-numeric:tabular-nums; }
   /* multiplayer */
-  #mp { display:flex; flex-direction:column; align-items:center; gap:8px; max-width:1100px; width:100%; font-size:12px; color:var(--dim); }
-  #mpPanel { display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 14px; width:100%;
-    border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  #mpPanel { display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--dim); }
   #mpPanel[hidden], .mprow[hidden] { display:none; }
-  .mprow { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:center; }
+  .mprow { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
   .mprow label { display:flex; align-items:center; gap:6px; }
-  .mprow input { font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
-  .mprow input:focus { outline:none; border-color:var(--accent); }
-  #mpName { width:14ch; } #mpCode { width:10ch; text-transform:uppercase; letter-spacing:.12em; text-align:center; }
+  #mpName { width:14ch; }
+  #mpCode { width:9ch; text-transform:uppercase; letter-spacing:.12em; text-align:center; }
   #mpRoom { color:var(--accent); letter-spacing:.14em; font-size:14px; }
-  #mpPlayers { display:flex; gap:10px; flex-wrap:wrap; }
-  .pl { display:flex; align-items:center; gap:5px; color:var(--ink); }
+  #mpPlayers { display:flex; flex-wrap:wrap; gap:3px 10px; }
+  .pl { display:flex; align-items:center; gap:6px; color:var(--ink); }
   .pl i { width:9px; height:9px; border-radius:50%; display:inline-block; }
   .pl small { color:var(--dim); }
-  #mpStatus { min-height:1.2em; text-align:center; }
   #mpStatus.err { color:#ff7a6b; }
   #cursors { position:absolute; inset:0; pointer-events:none; }
   .cur { position:absolute; border:1.5px solid; border-radius:50%; transform:translate(-50%,-50%);
     box-shadow:0 0 6px rgba(0,0,0,.6); transition:left .08s linear, top .08s linear; }
   .cur span { position:absolute; left:100%; top:100%; margin:2px 0 0 2px; padding:1px 5px; border-radius:6px;
     font-size:10px; color:#0b0d13; white-space:nowrap; }
+
+  /* Default: one column (phones, narrow windows, embedded): title, world, materials, settings. */
+  body { display:flex; flex-direction:column; align-items:center; gap:10px; padding:4px 0 8px; }
+  html.standalone body { padding:12px; }
+  #left { display:contents; }
+  #left h1 { order:0; } #center { order:1; } #palette { order:2; } #left .hint { order:3; } #right { order:4; }
+  #center { width:100%; display:flex; justify-content:center; }
+  #palette { display:flex; flex-wrap:wrap; gap:5px; justify-content:center; }
+  .grp { display:contents; }
+  .grp h2, #right h2 { display:none; }
+  #right { display:flex; flex-wrap:wrap; gap:8px 14px; justify-content:center; align-items:center; }
+  #right section { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; }
+  #right #mp { flex-direction:column; width:100%; }
+  #mpPanel { width:100%; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--panel); align-items:center; }
+
+  /* Wide screens: materials down the left, the world in the middle, settings down the right. */
+  @media (min-width:861px) and (min-aspect-ratio:1/1) {
+    html.standalone body { display:grid; grid-template-columns:150px minmax(0,1fr) 210px; grid-template-rows:minmax(0,1fr);
+      gap:14px; align-items:stretch; height:100vh; height:100dvh; padding:12px 14px; overflow:hidden; }
+    html.standalone #left, html.standalone #right { display:flex; flex-direction:column; flex-wrap:nowrap; gap:10px;
+      align-items:stretch; justify-content:flex-start; min-height:0; overflow-x:hidden; overflow-y:auto;
+      scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+    html.standalone #left { order:0; } html.standalone #center { order:1; } html.standalone #right { order:2; }
+    html.standalone #left h1 { padding:4px 2px 4px; }
+    html.standalone #palette { display:flex; flex-direction:column; gap:8px; }
+    html.standalone .grp { display:flex; flex-direction:column; gap:2px; }
+    html.standalone .grp button { padding-top:3px; padding-bottom:3px; }
+    html.standalone #right .row.tall { flex-direction:column; }
+    html.standalone .grp h2, html.standalone #right h2 { display:flex; }
+    html.standalone .grp h2 { margin:0 0 1px 2px; }
+    html.standalone #left .hint { margin-top:auto; text-align:left; line-height:1.6; padding:0 2px; }
+    html.standalone #center { width:auto; align-items:center; min-width:0; min-height:0; overflow:hidden; }
+    html.standalone #right section { display:block; border:1px solid var(--line); border-radius:10px; padding:10px;
+      background:rgba(20,24,36,.55); }
+    html.standalone #right section > * + * { margin-top:6px; }
+    html.standalone #right button { width:100%; }
+    html.standalone #right .row > * { flex:1; }
+    html.standalone #right #copy { width:auto; flex:none; }
+    html.standalone #seed { flex:1; width:auto; }
+    html.standalone #palette button kbd, html.standalone #right button kbd { margin-left:auto; }
+    html.standalone #mpPanel { padding:0; border:0; background:none; align-items:stretch; }
+    html.standalone .mprow { flex-direction:column; align-items:stretch; }
+    html.standalone .mprow label { flex-direction:column; align-items:stretch; gap:3px; }
+    html.standalone #mpName, html.standalone #mpCode { width:100%; }
+    html.standalone #mpPlayers { flex-direction:column; }
+    html.standalone #fps { margin-top:auto; text-align:right; padding:0 2px; }
+  }
 </style>
 </head>
 <body>
-<header>
+<aside id="left">
   <h1>Cinderbox</h1>
-  <span>a tiny world that reacts — pour things on other things and see what happens</span>
-</header>
-<div id="stage"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas><div id="cursors"></div></div>
-<div id="palette"></div>
-<div id="controls">
-  <label>brush <input id="size" type="range" min="1" max="12" value="4"></label>
-  <button id="pause">⏸ pause <kbd>space</kbd></button>
-  <button id="mute">🔊 sound <kbd>m</kbd></button>
-  <span class="seedbox"><label for="seed">seed</label><input id="seed" spellcheck="false" autocomplete="off" maxlength="32" title="Type any seed and press Enter to rebuild that world"><button id="copy" title="Copy seed">⧉</button></span>
-  <span id="biome"></span>
-  <button id="scene">🎲 new world <kbd>n</kbd></button>
-  <button id="clear">✕ clear <kbd>c</kbd></button>
-  <span>drag to paint · right-click erases · <kbd>[</kbd> <kbd>]</kbd> brush</span>
-  <button id="mpToggle">👥 play together</button>
-  <span id="fps"></span>
-</div>
-<div id="mp">
-  <div id="mpPanel" hidden>
-    <div class="mprow" id="mpIdle">
-      <label>your name <input id="mpName" maxlength="16" spellcheck="false" autocomplete="off"></label>
-      <button id="mpHostBtn">🏠 host a room</button>
-      <span>or</span>
-      <input id="mpCode" maxlength="8" placeholder="code" spellcheck="false" autocomplete="off" aria-label="room code">
-      <button id="mpJoinBtn">join</button>
+  <div id="palette"></div>
+  <p class="hint">drag to paint<br>right-click erases<br>scroll = brush size</p>
+</aside>
+<main id="center"><div id="stage" tabindex="-1"><canvas id="c" width="256" height="160"></canvas><canvas id="glow" width="256" height="160"></canvas><div id="cursors"></div></div></main>
+<aside id="right">
+  <section>
+    <h2>World</h2>
+    <div id="biome"></div>
+    <div class="row"><input id="seed" spellcheck="false" autocomplete="off" maxlength="32" aria-label="seed" title="The world's seed. Type any seed and press Enter to rebuild that world."><button id="copy" title="Copy a link to this world">⧉</button></div>
+    <div class="row"><button id="scene">🎲 new <kbd>n</kbd></button><button id="clear">✕ clear <kbd>c</kbd></button></div>
+  </section>
+  <section>
+    <h2>Brush <b id="sizeVal">4</b></h2>
+    <input id="size" type="range" min="1" max="12" value="4" aria-label="brush size" title="Brush size ( [ and ] )">
+  </section>
+  <section>
+    <h2>Time &amp; sound</h2>
+    <div class="row tall"><button id="pause">⏸ pause <kbd>space</kbd></button><button id="mute">🔊 sound <kbd>m</kbd></button></div>
+  </section>
+  <section id="mp">
+    <h2>Multiplayer</h2>
+    <button id="mpToggle">👥 play together</button>
+    <div id="mpPanel" hidden>
+      <div class="mprow" id="mpIdle">
+        <label>your name <input id="mpName" maxlength="16" spellcheck="false" autocomplete="off"></label>
+        <button id="mpHostBtn">🏠 host a room</button>
+        <span>or join one:</span>
+        <div class="row"><input id="mpCode" maxlength="8" placeholder="code" spellcheck="false" autocomplete="off" aria-label="room code"><button id="mpJoinBtn">join</button></div>
+      </div>
+      <div class="mprow" id="mpLive" hidden>
+        <span>room <b id="mpRoom"></b></span>
+        <span id="mpPlayers"></span>
+        <button id="mpInvite">⧉ copy invite</button>
+        <button id="mpLeave">leave</button>
+      </div>
+      <div id="mpStatus">Up to 4 players paint in the same world. One hosts, the others join with the room code.</div>
     </div>
-    <div class="mprow" id="mpLive" hidden>
-      <span>room <b id="mpRoom"></b></span>
-      <button id="mpInvite">⧉ copy invite</button>
-      <span id="mpPlayers"></span>
-      <button id="mpLeave">leave</button>
-    </div>
-    <div id="mpStatus">Up to 4 players paint in the same world at once. One person hosts, the others join with the room code.</div>
-  </div>
-</div>
+  </section>
+  <div id="fps"></div>
+</aside>
 <script>
 "use strict";
 // The world is always 160 rows tall; its width adapts to the screen's shape (see pickWidth),
@@ -796,12 +844,19 @@ const TOOLS=[
 ];
 const SOLID=new Set([STONE,WOOD,ICE,CLONE,VOID,PLANT]);
 let sel=SAND,brush=4,paused=false,down=false,erasing=false,px=0,py=0;
+const GROUPS=[['powders',[SAND,SEED,POWDER]],['liquids',[WATER,OIL,LAVA,ACID]],['solids',[STONE,WOOD,PLANT,ICE]],
+  ['energy',[FIRE,STEAM]],['machines',[CLONE,VOID]],['tools',[ERASE]]];
 const pal=document.getElementById('palette'),btns=new Map();
-for(const [t,name,key] of TOOLS){
-  const b=document.createElement('button');
-  const bc=t===ERASE?[30,32,44]:BASE[t];
-  b.innerHTML=`<i style="background:rgb(${bc[0]},${bc[1]},${bc[2]})"></i>${name} <kbd>${key}</kbd>`;
-  b.onclick=()=>pick(t);pal.appendChild(b);btns.set(t,b);
+for(const [label,types] of GROUPS){
+  const grp=document.createElement('div');grp.className='grp';
+  grp.innerHTML=`<h2>${label}</h2>`;pal.appendChild(grp);
+  for(const t of types){
+    const [,name,key]=TOOLS.find(x=>x[0]===t);
+    const b=document.createElement('button');
+    const bc=t===ERASE?[30,32,44]:BASE[t];
+    b.innerHTML=`<i style="background:rgb(${bc[0]},${bc[1]},${bc[2]})"></i>${name} <kbd>${key}</kbd>`;
+    b.onclick=()=>pick(t);grp.appendChild(b);btns.set(t,b);
+  }
 }
 function pick(t){sel=t;for(const [k,b] of btns)b.classList.toggle('on',k===t);}
 pick(SAND);
@@ -850,12 +905,15 @@ const stage=document.getElementById('stage');
 let topLevel=true;try{topLevel=self===top;}catch(e){topLevel=false;}
 const standalone=topLevel||!getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
 if(standalone)document.documentElement.classList.add('standalone');
-// The room the stage may use: full page width, and the window height minus everything else on the page.
+// The room the stage may use. Wide screens: the middle column between the sidebars.
+// One-column layout: full page width, and the window height minus everything else on the page.
+const centerEl=document.getElementById('center');
 function stageRoom(){
   try{return roomNow();}catch(e){return [0,0];} // can't measure (no layout yet): callers fall back
 }
 function roomNow(){
   const bs=getComputedStyle(document.body);
+  if(bs.display==='grid')return [Math.max(160,centerEl.clientWidth-8),Math.max(100,centerEl.clientHeight-8)];
   const aw=document.documentElement.clientWidth-parseFloat(bs.paddingLeft)-parseFloat(bs.paddingRight);
   const other=document.body.getBoundingClientRect().height-stage.getBoundingClientRect().height;
   return [Math.max(240,aw),Math.max(160,innerHeight-other-2)];
@@ -874,7 +932,7 @@ function fitStage(){
   if(w>0)stage.style.width=w+'px';
 }
 addEventListener('resize',fitStage);
-try{new ResizeObserver(fitStage).observe(document.getElementById('mp'));}catch(e){}
+try{const ro=new ResizeObserver(()=>fitStage());ro.observe(centerEl);ro.observe(document.getElementById('right'));}catch(e){}
 function pos(e){
   const r=cv.getBoundingClientRect();
   return [((e.clientX-r.left)/r.width*W)|0,((e.clientY-r.top)/r.height*H)|0];
@@ -882,6 +940,10 @@ function pos(e){
 let myCur=[-1,-1];
 stage.addEventListener('pointerdown',e=>{
   e.preventDefault();stage.setPointerCapture(e.pointerId);
+  // Take keyboard focus so shortcuts work: leave the seed box / any button, and when the game
+  // is inside a frame (itch.io, a preview pane) pull focus into that frame.
+  const ae=document.activeElement;if(ae&&ae!==stage&&ae!==document.body&&ae.blur)ae.blur();
+  try{window.focus();stage.focus({preventScroll:true});}catch(err){}
   down=true;erasing=e.button===2;[px,py]=pos(e);myCur=[px,py];
   localOp(brushOp(px,py,px,py));
 });
@@ -897,7 +959,8 @@ stage.addEventListener('pointerleave',()=>{if(!down)myCur=[-1,-1];});
 stage.addEventListener('contextmenu',e=>e.preventDefault());
 stage.addEventListener('wheel',e=>{e.preventDefault();setBrush(brush+(e.deltaY<0?1:-1));},{passive:false});
 const sizeEl=document.getElementById('size');
-function setBrush(v){brush=Math.max(1,Math.min(12,v));sizeEl.value=brush;}
+const sizeVal=document.getElementById('sizeVal');
+function setBrush(v){brush=Math.max(1,Math.min(12,v));sizeEl.value=brush;sizeVal.textContent=brush;}
 sizeEl.oninput=()=>setBrush(+sizeEl.value);
 const pauseBtn=document.getElementById('pause');
 function setPaused(v){paused=!!v;pauseBtn.firstChild.textContent=paused?'▶ play ':'⏸ pause ';pauseBtn.classList.toggle('on',paused);}
@@ -922,10 +985,12 @@ document.getElementById('copy').onclick=async e=>{
   setTimeout(()=>{b.textContent='⧉';},1200);
 };
 document.getElementById('clear').onclick=()=>localOp({k:'c'});
+// A mouse click shouldn't leave a button focused: Enter/space would press it again.
+addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b&&e.detail>0)b.blur();});
 addEventListener('keydown',e=>{
   const tg=e.target;
   if(e.metaKey||e.ctrlKey||e.altKey||(tg&&tg.tagName==='INPUT'&&tg.type!=='range'))return;
-  const k=e.key.toLowerCase();
+  const k=(e.key||'').toLowerCase();
   if(k===' '){e.preventDefault();togglePause();return;}
   if(k==='c'){localOp({k:'c'});return;}
   if(k==='n'){requestScene('');return;}
