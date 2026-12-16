@@ -1364,14 +1364,85 @@ function frame(now){
    the start of a tick and broadcasts that tick's op list. Clients replay exactly the same ops and
    steps on their own copy, so only tiny messages travel; the full world is only sent as a snapshot
    when someone joins or a new world starts. Every 90 ticks the host includes a hash of its world;
-   a client whose copy has drifted asks for a fresh snapshot. Connections are WebRTC via PeerJS. */
+   a client whose copy has drifted asks for a fresh snapshot. Connections are WebRTC via PeerJS, or,
+   when the page comes from server.js, a WebSocket relay on that server for networks that block WebRTC. */
 // Relay (TURN) server. When two players' networks can't link directly (mobile data, campus or office
 // networks, two players behind the same router) the game traffic goes through a relay instead.
 // PeerJS's own relays no longer exist, so this needs your own: e.g. a free account at metered.ca.
 const TURN={urls:[],username:'',credential:''};
 const ICE_SERVERS=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},...(TURN.urls.length?[TURN]:[])];
+// WebSocket relay (server.js). Used automatically when the page is served by server.js; set RELAY_URL to
+// use one running somewhere else, e.g. 'wss://your-host.example/relay'.
+const RELAY_URL='';
+function relayURL(){
+  if(RELAY_URL)return RELAY_URL;
+  if(!/^https?:$/.test(location.protocol))return '';
+  const u=new URL('relay',location.href);u.protocol=u.protocol==='https:'?'wss:':'ws:';u.search=u.hash='';return u.href;
+}
+const R_DATA=0,R_GZ=1,R_OPEN=2,R_BYE=3,R_ERR=4,HAS_GZ=typeof CompressionStream==='function';
+const TE=new TextEncoder(),TD=new TextDecoder();
+function b64e(buf){const u=new Uint8Array(buf);let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(t);}
+function b64d(t){const b=atob(t),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer;}
+const gzip=async(u,pack)=>new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(pack?new CompressionStream('gzip'):new DecompressionStream('gzip'))).arrayBuffer());
+class RelayConn{ // looks like a PeerJS DataConnection: send/on('data'|'close')/close/open
+  constructor(link,id){this.link=link;this.id=id;this.open=true;this.h={};this.out=Promise.resolve();this.outN=0;this.inp=Promise.resolve();this.inN=0;}
+  on(e,f){(this.h[e]=this.h[e]||[]).push(f);return this;}
+  emit(e,a){for(const f of this.h[e]||[])f(a);}
+  send(m){
+    if(!this.open)return;
+    const u=TE.encode(JSON.stringify(m,(k,v)=>v instanceof ArrayBuffer?{$b:b64e(v)}:v)),big=HAS_GZ&&u.length>8192;
+    if(!big&&!this.outN){this.link.raw(this.id,R_DATA,u);return;}
+    this.outN++; // keep messages in order while a big one is being compressed
+    this.out=this.out.then(async()=>{try{this.link.raw(this.id,big?R_GZ:R_DATA,big?await gzip(u,1):u);}catch(e){}this.outN--;});
+  }
+  recv(kind,body){
+    const deliver=u=>{if(this.open)try{this.emit('data',JSON.parse(TD.decode(u),(k,v)=>v&&typeof v==='object'&&typeof v.$b==='string'?b64d(v.$b):v));}catch(e){}};
+    if(kind===R_DATA&&!this.inN){deliver(body);return;}
+    this.inN++;body=body.slice();
+    this.inp=this.inp.then(async()=>{try{deliver(kind===R_GZ?await gzip(body,0):body);}catch(e){}this.inN--;});
+  }
+  close(){if(!this.open)return;this.open=false;this.link.bye(this.id);this.emit('close');}
+  gone(){if(!this.open)return;this.open=false;this.emit('close');}
+}
+function relayOpen(q){ // resolves once the relay accepts us; rejects with 'nohost', 'taken', 'full' or 'norelay'
+  return new Promise((res,rej)=>{
+    const url=relayURL();if(!url)return rej(new Error('norelay'));
+    let ws;try{ws=new WebSocket(url+'?'+q);}catch(e){return rej(new Error('norelay'));}
+    ws.binaryType='arraybuffer';
+    let ready=false;
+    const link={ws,conns:new Map(),onframe:null,onclose:null,
+      raw(id,kind,body){if(ws.readyState!==1)return;const f=new Uint8Array(5+(body?body.length:0));new DataView(f.buffer).setUint32(0,id,true);f[4]=kind;if(body)f.set(body,5);ws.send(f);},
+      bye(id){this.conns.delete(id);if(q.startsWith('host='))this.raw(id,R_BYE);else ws.close();},
+      close(){try{ws.close();}catch(e){}}};
+    const t=setTimeout(()=>{if(!ready){ws.close();rej(new Error('norelay'));}},8000);
+    ws.onmessage=e=>{
+      const u=new Uint8Array(e.data);if(u.length<5)return;
+      const id=new DataView(e.data).getUint32(0,true),kind=u[4],body=u.subarray(5);
+      if(!ready){clearTimeout(t);if(kind===R_OPEN){ready=true;res(link);}else{rej(new Error(kind===R_ERR?TD.decode(body):'norelay'));ws.close();}return;}
+      if(link.onframe)link.onframe(id,kind,body);
+    };
+    ws.onclose=()=>{clearTimeout(t);if(!ready)rej(new Error('norelay'));else{for(const c of link.conns.values())c.gone();link.conns.clear();if(link.onclose)link.onclose();}};
+  });
+}
+async function relayHost(code,onConn){
+  const link=await relayOpen('host='+code);
+  link.onframe=(id,kind,body)=>{
+    let c=link.conns.get(id);
+    if(kind===R_OPEN){if(!c){c=new RelayConn(link,id);link.conns.set(id,c);onConn(c);}}
+    else if(!c)return;
+    else if(kind===R_BYE){link.conns.delete(id);c.gone();}
+    else if(kind===R_DATA||kind===R_GZ)c.recv(kind,body);
+  };
+  return link;
+}
+async function relayJoin(code){
+  const link=await relayOpen('join='+code),c=new RelayConn(link,0);
+  link.conns.set(0,c);
+  link.onframe=(id,kind,body)=>{if(kind===R_DATA||kind===R_GZ)c.recv(kind,body);else if(kind===R_BYE)c.gone();};
+  return c;
+}
 const MP_PREFIX='cinderbox-v1-',MP_MAX=4,MP_COLORS=['#ffb347','#5fd3f3','#c39bff','#7ee081'];
-const net={mode:'off',peer:null,conns:[],conn:null,code:'',id:0,players:[],outbox:[],inbox:[],
+const net={mode:'off',peer:null,relay:null,tok:0,joinErr:null,conns:[],conn:null,code:'',id:0,players:[],outbox:[],inbox:[],
   cursors:{},curDirty:false,awaiting:false,resyncs:0,lastCur:0,sentCur:''};
 const $=id=>document.getElementById(id);
 const HOST_ONLY=new Set(['c','s','k']); // clear, new world, sky: the host's call; clients' requests are dropped
@@ -1409,38 +1480,50 @@ function openPeer(id){
     const fail=e=>{p.destroy();rej(e);};
     p.once('error',fail);
     p.once('open',()=>{
-      p.off('error',fail);net.peer=p;
-      p.on('error',onPeerError);
+      p.off('error',fail);
+      p.on('error',e=>{if(net.peer===p)onPeerError(e);});
       p.on('disconnected',()=>{if(net.peer===p&&!p.destroyed)try{p.reconnect();}catch(e){}});
       res(p);
     });
   });
 }
 function onPeerError(e){
-  if(e.type==='peer-unavailable'&&net.mode==='joining'){mpStatus(`No room "${net.code}" found. Check the code, or ask the host whether it's still open.`,true);mpReset();}
-  else if(net.mode==='joining'||net.mode==='hosting'){mpStatus('Couldn\'t connect: '+(e.type||e.message||e),true);mpReset();}
+  if(net.mode==='joining'&&net.joinErr)net.joinErr(e);
+  else if(net.mode==='hosting'){mpStatus('Couldn\'t connect: '+(e.type||e.message||e),true);mpReset();}
 }
 function myName(){return ($('mpName').value.trim()||'player').slice(0,16);}
 const cleanName=v=>String(v??'').replace(/[<>&"]/g,'').trim().slice(0,16)||'player';
 function randCode(){let c='';for(let k=0;k<5;k++)c+=SEED_ABC[randomU32()%SEED_ABC.length];return c.toUpperCase();}
 
 async function mpHost(){
-  mpReset();net.mode='hosting';mpUI();mpStatus('Opening a room…');
-  try{
-    await loadPeerLib();
-    for(let k=0;;k++){
-      const code=randCode();
-      try{await openPeer(MP_PREFIX+code.toLowerCase());net.code=code;break;}
-      catch(e){if(e.type!=='unavailable-id'||k>3)throw e;}
+  mpReset();net.mode='hosting';const tok=++net.tok;mpUI();mpStatus('Opening a room…');
+  let useRelay=!!relayURL(),link=null,peer=null,code='',why='is the internet reachable?';
+  for(let k=0;k<6&&!code;k++){
+    const c=randCode();
+    if(useRelay)try{link=await relayHost(c,hostConn);}
+    catch(e){if(e.message==='taken')continue;useRelay=false;link=null;} // no relay here: peer-to-peer only
+    try{await loadPeerLib();peer=await openPeer(MP_PREFIX+c.toLowerCase());}
+    catch(e){
+      peer=null;
+      if(e.type==='unavailable-id'){if(link){link.close();link=null;}continue;}
+      why=e.type||e.message||why;
     }
-  }catch(e){mpStatus('Couldn\'t open a room: '+(e.type||e.message||'is the internet reachable?'),true);mpReset();return;}
+    if(peer||link)code=c;else break;
+  }
+  if(net.tok!==tok){if(peer)peer.destroy();if(link)link.close();return;}
+  if(!code){mpStatus('Couldn\'t open a room: '+why,true);mpReset();return;}
+  net.peer=peer;net.relay=link;net.code=code;
   net.mode='host';net.id=0;net.players=[{id:0,name:myName(),color:MP_COLORS[0]}];startBgClock();
-  net.peer.on('connection',conn=>{
-    conn.on('data',d=>hostData(conn,d));
-    conn.on('close',()=>dropConn(conn));
-    conn.on('error',()=>dropConn(conn));
-  });
-  mpUI();mpStatus('Room open. Send friends the code or the invite link. Keep this tab open: it runs the world.');
+  if(peer)peer.on('connection',hostConn);
+  if(link)link.onclose=()=>{if(net.relay===link&&net.mode==='host'){net.relay=null;mpStatus('Lost the connection to the relay server.'+(net.peer?' Friends can still join directly if their network allows it.':''),true);}};
+  mpUI();mpStatus(peer?'Room open. Send friends the code or the invite link. Keep this tab open: it runs the world.'
+    :'Room open, relay only (the peer-to-peer server is unreachable): friends must open the game from this same address.');
+}
+function hostConn(conn){
+  if(net.mode!=='host'){try{conn.close();}catch(e){}return;}
+  conn.on('data',d=>hostData(conn,d));
+  conn.on('close',()=>dropConn(conn));
+  conn.on('error',()=>dropConn(conn));
 }
 function hostData(conn,d){
   if(!d||typeof d!=='object')return;
@@ -1489,30 +1572,66 @@ async function mpJoin(code){
   code=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length<4){mpStatus('Type the room code first.',true);return;}
   mpReset();net.mode='joining';net.code=code;mpUI();mpStatus('Joining '+code+'…');
-  try{await loadPeerLib();await openPeer();}
-  catch(e){mpStatus('Couldn\'t connect: '+(e.type||e.message||'is the internet reachable?'),true);mpReset();return;}
-  const conn=net.peer.connect(MP_PREFIX+code.toLowerCase(),{reliable:true});
-  net.conn=conn;
-  const giveUp=why=>{if(net.mode==='joining'&&net.conn===conn){mpStatus(why,true);mpReset();}};
+  const tok=++net.tok;
+  // Try a direct WebRTC link and the relay (if this server has one) side by side. A direct link
+  // wins if it opens within a few seconds of the relay; otherwise the relay carries the game.
+  let rtc=null,relay=null,rtcState='trying',rtcWhy='',relayState=relayURL()?'trying':'none';
+  let timer=0,watchIce=0,relayWait=0,done=false;
+  const alive=()=>net.tok===tok&&net.mode==='joining'&&!done;
+  const stop=()=>{clearTimeout(timer);clearInterval(watchIce);clearTimeout(relayWait);net.joinErr=null;};
   const noLink=()=>TURN.urls.length
-    ?'Couldn\'t connect to room '+code+', even through the relay. Check that the host still has the room open.'
-    :'Found room '+code+' but couldn\'t connect to it directly: one of your networks blocks peer-to-peer (common on mobile data and campus or office Wi-Fi). Try another network, or set up a relay server (see README).';
-  let timer=setTimeout(()=>{
-    const pc=conn.peerConnection; // the host answered: the room exists, so it's the network path that failed
-    giveUp(pc&&pc.remoteDescription?noLink():'Timed out reaching room '+code+'. The host may be offline.');
-  },20000);
-  const watchIce=setInterval(()=>{ // fail fast once the browser has given up on a direct link
-    if(net.conn!==conn||net.mode!=='joining'){clearInterval(watchIce);return;}
-    const pc=conn.peerConnection;if(pc&&pc.iceConnectionState==='failed'){clearInterval(watchIce);clearTimeout(timer);giveUp(noLink());}
-  },500);
-  conn.on('open',()=>{
-    clearTimeout(timer);clearInterval(watchIce);
-    mpStatus('Connected. Downloading the world…');
-    timer=setTimeout(()=>giveUp('Connected to room '+code+' but the world never arrived. Try joining again.'),30000);
+    ?'Couldn\'t connect to room '+code+', even through the TURN relay. Check that the host still has the room open.'
+    :'Found room '+code+' but couldn\'t connect to it directly: one of your networks blocks peer-to-peer (common on mobile data and campus or office Wi-Fi). Open the game from a server.js address so the relay can carry it (see README).';
+  const settle=()=>{ // both ways have finished trying and neither worked
+    if(!alive()||rtcState==='trying'||relayState==='trying'||relayState==='ok')return;
+    done=true;stop();
+    mpStatus(rtcState==='noroom'||(relayState==='nohost'&&rtcState!=='nolink')?`No room "${code}" found. Check the code, or ask the host whether it's still open.`
+      :rtcState==='nolink'?noLink()
+      :rtcState==='timeout'?'Timed out reaching room '+code+'. The host may be offline, or your network blocks the connection.'
+      :'Couldn\'t connect: '+(rtcWhy||'is the internet reachable?'),true);
+    mpReset();
+  };
+  const use=conn=>{
+    if(!alive())return;
+    done=true;stop();
+    if(conn!==rtc){if(net.peer){try{net.peer.destroy();}catch(e){}net.peer=null;}}
+    if(conn!==relay&&relay){relay.close();net.relay=null;}
+    net.conn=conn;
+    mpStatus(conn===relay?'Connected through the relay. Downloading the world…':'Connected. Downloading the world…');
+    const worldT=setTimeout(()=>{if(net.conn===conn&&net.mode==='joining'){mpStatus('Connected to room '+code+' but the world never arrived. Try joining again.',true);mpReset();}},30000);
+    conn.on('data',d=>{if(net.conn===conn){if(d&&d.ty==='w')clearTimeout(worldT);clientData(d);}});
+    conn.on('close',()=>{
+      if(net.conn!==conn)return;
+      clearTimeout(worldT);
+      if(net.mode==='client'){mpReset();mpStatus('The host closed the room. You\'re playing solo in the same world now.',true);}
+      else if(net.mode==='joining'){mpReset();mpStatus('Lost the connection to room '+code+' before the world arrived. Try joining again.',true);}
+    });
     conn.send({ty:'hi',name:myName()});
-  });
-  conn.on('data',d=>{if(net.conn===conn){if(d&&d.ty==='w')clearTimeout(timer);clientData(d);}});
-  conn.on('close',()=>{if(net.conn===conn&&net.mode==='client'){mpReset();mpStatus('The host closed the room. You\'re playing solo in the same world now.',true);}});
+  };
+  const rtcFail=(state,why)=>{
+    if(rtcState!=='trying')return;
+    rtcState=state;rtcWhy=why||'';clearTimeout(timer);clearInterval(watchIce);
+    if(!alive())return;
+    if(relayState==='ok'){clearTimeout(relayWait);use(relay);}else settle();
+  };
+  if(relayState==='trying')relayJoin(code).then(c=>{
+    if(!alive()){c.link.close();return;}
+    relay=c;net.relay=c.link;relayState='ok';
+    relayWait=setTimeout(()=>use(relay),rtcState==='trying'?3000:0);
+  },e=>{relayState=e.message==='nohost'?'nohost':'none';settle();});
+  let p;
+  try{await loadPeerLib();p=await openPeer();}
+  catch(e){rtcFail('server',e.type||e.message);return;}
+  if(!alive()){p.destroy();return;}
+  net.peer=p;
+  net.joinErr=e=>rtcFail(e.type==='peer-unavailable'?'noroom':'server',e.type);
+  rtc=p.connect(MP_PREFIX+code.toLowerCase(),{reliable:true});
+  rtc.on('open',()=>use(rtc));
+  timer=setTimeout(()=>{const pc=rtc.peerConnection;rtcFail(pc&&pc.remoteDescription?'nolink':'timeout');},20000);
+  watchIce=setInterval(()=>{ // fail fast once the browser has given up on a direct link
+    if(!alive()){clearInterval(watchIce);return;}
+    const pc=rtc.peerConnection;if(pc&&pc.iceConnectionState==='failed')rtcFail('nolink');
+  },500);
 }
 function clientData(d){
   if(!d||typeof d!=='object')return;
@@ -1565,9 +1684,10 @@ function drawCursors(){
   for(const id in curEls)if(!seen[id]){curEls[id].remove();delete curEls[id];}
 }
 function mpReset(){
-  const p=net.peer;
-  Object.assign(net,{mode:'off',peer:null,conns:[],conn:null,id:0,players:[],outbox:[],inbox:[],cursors:{},awaiting:false});
+  const p=net.peer,r=net.relay;
+  Object.assign(net,{mode:'off',peer:null,relay:null,joinErr:null,conns:[],conn:null,id:0,players:[],outbox:[],inbox:[],cursors:{},awaiting:false});
   if(p)try{p.destroy();}catch(e){}
+  if(r)r.close();
   drawCursors();mpUI();
 }
 function mpStatus(t,err){const el=$('mpStatus');el.textContent=t;el.classList.toggle('err',!!err);}
@@ -1599,7 +1719,7 @@ $('mpInvite').onclick=async e=>{
   $('mpName').value=nm||('player'+(10+randomU32()%90));
   $('mpName').addEventListener('change',()=>{try{localStorage.setItem('cinderbox-name',$('mpName').value.trim());}catch(e){}});
 }
-addEventListener('beforeunload',()=>{if(net.peer)try{net.peer.destroy();}catch(e){}});
+addEventListener('beforeunload',()=>{if(net.peer)try{net.peer.destroy();}catch(e){}if(net.relay)net.relay.close();});
 let startSeed='',startRoom='',startW=0,startH=0,startLand='';
 if(topLevel)try{
   const m=location.hash.match(/seed=([^&]*)/);if(m)startSeed=decodeURIComponent(m[1]);

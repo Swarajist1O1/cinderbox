@@ -46,8 +46,13 @@ All shortcuts sit under the left hand. Materials use their first letter where it
 
 ## Multiplayer: how it works
 
-- **Peer-to-peer, no game server.** Browsers connect directly over WebRTC using [PeerJS](https://peerjs.com).
+- **Peer-to-peer first.** Browsers connect directly over WebRTC using [PeerJS](https://peerjs.com).
   PeerJS's free public server is used only to introduce players to each other.
+- **Relay fallback.** When the game is served by `server.js`, that server also relays game traffic over a
+  WebSocket. A joining player tries both at once: a direct link wins if it opens within about 3 seconds,
+  otherwise the relay carries the game. This covers networks that block peer-to-peer (mobile data, campus
+  and office Wi-Fi, two players behind one router). Everyone must open the game from the same
+  `server.js` address. On a plain static host there is no relay, so only direct links work.
 - **Host-driven lockstep.** The host runs the world at 60 ticks/s. Every player's edits go to the host,
   which applies them at the start of a tick and broadcasts that tick's list of edits. Each client replays the
   same edits and steps on its own copy of the world.
@@ -63,18 +68,22 @@ All shortcuts sit under the left hand. Materials use their first letter where it
   Anyone can paint and erupt volcanoes.
 - **World shape.** The room uses the host's world size. Players with other screen shapes see it scaled to fit.
 
-**Relay server (TURN).** Some networks can't connect players directly: mobile data, many campus and
-office networks, and sometimes two players behind the same router. Then the joiner sees "Found room ...
-but couldn't connect to it directly". The fix is a relay that forwards the game traffic. PeerJS's
-built-in relays no longer exist, so add your own in `index.html`
-(`const TURN={urls:[...],username:'...',credential:'...'}`). A free [Metered](https://www.metered.ca/stun-turn)
-account provides one. The credentials ship inside the page, so anyone who opens the game could read
-them; use a relay account you don't mind sharing.
+**Running the relay.** `node server.js` serves the game on http://127.0.0.1:8080 with the relay at
+`/relay` (Node 18+, no packages needed). To let friends in, expose that port through a tunnel (for example
+`ssh -p 443 -R0:127.0.0.1:8080 free@a.pinggy.io`) or run it on any Node host with `HOST=0.0.0.0 PORT=...`.
+It only ever serves `index.html` and `vendor/`. To use a relay running elsewhere from a static copy of the
+game, set `RELAY_URL` in `index.html` (e.g. `'wss://your-host.example/relay'`).
+
+**TURN instead.** Alternatively, put a TURN server in `index.html`
+(`const TURN={urls:[...],username:'...',credential:'...'}`), e.g. from a free
+[Metered](https://www.metered.ca/stun-turn) account. Those credentials ship inside the page, so anyone who
+opens the game could read them.
 
 ## Hosting
 
 The game is a static site (`index.html` plus the `vendor/` folder: PeerJS and the Pixelify Sans font). Upload it to any static host or
-game platform.
+game platform. For multiplayer that also works on networks that block peer-to-peer, run `server.js` instead
+(see above).
 
 - **itch.io:** zip `index.html` and the `vendor/` folder, create a project with *Kind of project: HTML*,
   upload the zip, and tick *This file will be played in the browser*. A viewport of 1100 × 860 fits well.
