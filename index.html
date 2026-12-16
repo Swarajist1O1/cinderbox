@@ -150,8 +150,8 @@
     <button id="erupt" title="Make this world's volcanoes erupt (B)">🌋 erupt <kbd>b</kbd></button>
   </section>
   <section>
-    <h2>Brush <b id="sizeVal">4</b></h2>
-    <input id="size" type="range" min="1" max="12" value="4" aria-label="brush size" title="Brush size (Z smaller, X bigger)">
+    <h2>Brush <b id="sizeVal">2</b></h2>
+    <input id="size" type="range" min="1" max="12" value="2" aria-label="brush size" title="Brush size (Z smaller, X bigger)">
   </section>
   <section>
     <h2>Time &amp; sound</h2>
@@ -269,6 +269,10 @@ function uLiquid(x,y,i,t){
   }
 }
 function uGas(x,y,i,t){
+  if(t===STEAM){ // steam melts ice, and condenses on it
+    const k=rnd()*4|0,nx=x+DX[k],ny=y+DY[k];
+    if(nx>=0&&nx<W&&ny>=0&&ny<H&&g[ny*W+nx]===ICE&&rnd()<.15){mk(ny*W+nx,WATER);mk(i,WATER);return;}
+  }
   if(life[i]>0)life[i]--;
   if(life[i]===0){
     if(t===STEAM&&rnd()<.5)mk(i,WATER);
@@ -291,7 +295,12 @@ function uGas(x,y,i,t){
 const parts=[];let MAXP=7000;
 let shake=0,flash=0,booms=0;
 function launch(x,y,t,vx,vy){if(parts.length<MAXP)parts.push({x,y,vx,vy,t,l:500});}
-function prime(j){if(!life[j])life[j]=2+rnd()*5|0;}
+// Wet gunpowder keeps life>=128 (128 + dampness): it can't be lit, and heat or blasts dry it first.
+const WETP=128;
+function prime(j){const l=life[j];if(l>=WETP){life[j]=l-3<=WETP?0:l-3;return;}if(!l)life[j]=2+rnd()*5|0;}
+function near(x,y,i,t){ // is a cell of type t directly next to (x,y)?
+  return (x>0&&g[i-1]===t)||(x<W-1&&g[i+1]===t)||(y>0&&g[i-W]===t)||(y<H-1&&g[i+W]===t);
+}
 function detonate(i){
   const cx=i%W,cy=(i/W)|0,R=Math.round((6+(rnd()*2|0))*S);
   clr(i);
@@ -302,7 +311,7 @@ function detonate(i){
     const j=y*W+x,t=g[j],d=Math.sqrt(d2)||.7,k=1-d/R,nx=dx/d,ny=dy/d;
     const sp=(1.4+3.6*k)*(.6+rnd()*.8)*S;
     if(t===CLONE||t===VOID)continue;
-    if(t===POWDER){prime(j);continue;}
+    if(t===POWDER){if(life[j]<WETP)prime(j);continue;} // soaked powder shrugs off the blast
     if(t===E){if(k>.3&&rnd()<.85){mk(j,FIRE);life[j]=lifeS(12+rnd()*36*k);}continue;}
     if(GAS[t])continue;
     if(t===STONE||t===ICE){
@@ -384,21 +393,50 @@ function burnAround(x,y,i,mult){
     if(nx<0||nx>=W||ny<0||ny>=H)continue;
     const n=ny*W+nx,tn=g[n];
     if(tn===E)continue;
-    if(tn===WATER)return true;
+    if(tn===WATER){if(rnd()<.3)mk(n,STEAM);return true;} // a blaze at the shore boils some water away
     if(tn===ICE){if(rnd()<.25)mk(n,WATER);continue;}
+    if(tn===SAND){life[n]=0;continue;} // heat dries wet sand
     const f=FLAM[tn];
     if(f&&rnd()<f*mult)ignite(n,tn);
   }
   return false;
 }
+// Sand next to water soaks up to 200; wet sand wicks moisture into dry sand nearby and slowly dries.
+function moisten(x,y,i){
+  if(near(x,y,i,WATER)){life[i]=200;return;}
+  let l=life[i];
+  if(l>60){
+    const k=rnd()*4|0,nx=x+DX[k],ny=y+DY[k];
+    if(nx>=0&&nx<W&&ny>=0&&ny<H){const n=ny*W+nx;if(g[n]===SAND&&life[n]<l-45)life[n]=l-45;}
+  }
+  if(l&&rnd()<.35)life[i]=l-1;
+}
 function update(x,y,i,t){
   switch(t){
-    case SAND: uPowder(x,y,i); break;
-    case POWDER:
-      if(life[i]&&--life[i]===0){detonate(i);return;}
+    case SAND:
+      if(((i+fr)&7)===0)moisten(x,y,i);
+      else if(!life[i]&&y+1<H&&g[i+W]===SAND&&life[i+W]>30)life[i]=life[i+W]-15; // landing on damp sand: it sticks
+      if(life[i]){ // wet sand sticks: it only drops straight down, so it holds walls and towers
+        if(y+1<H){const tb=g[i+W];if(tb===E||GAS[tb]||(LIQ[tb]&&rnd()<.6))swap(i,i+W);}
+      }else uPowder(x,y,i);
+      break;
+    case POWDER: {
+      const l=life[i];
+      if(l>=WETP){ // damp: dries slowly once out of the water
+        if(near(x,y,i,WATER))life[i]=255;else if(rnd()<.2)life[i]=l-1<=WETP?0:l-1;
+        if(l>WETP+4){ // water seeps into the heap
+          const k=rnd()*4|0,nx=x+DX[k],ny=y+DY[k];
+          if(nx>=0&&nx<W&&ny>=0&&ny<H){const n=ny*W+nx;if(g[n]===POWDER&&(!life[n]||(life[n]>=WETP&&life[n]<l-4)))life[n]=l-4;}
+        }
+      }else if(l){if(near(x,y,i,WATER)){life[i]=255;break;}if(--life[i]===0){detonate(i);return;}} // water puts a lit fuse out
+      else if(((i+fr)&3)===0&&near(x,y,i,WATER))life[i]=255; // soaked: a dud until it dries
       uPowder(x,y,i); break;
+    }
     case SEED:
-      if(!uPowder(x,y,i)&&y+1<H&&g[i+W]===SAND&&rnd()<.05)mk(i,SPROUT);
+      if(!uPowder(x,y,i)&&y+1<H&&g[i+W]===SAND){
+        const wet=life[i+W]>0;
+        if(rnd()<(wet?.15:.02)){mk(i,SPROUT);if(wet)life[i]+=lifeS(8);} // wet sand: sprouts sooner and taller
+      }
       break;
     case WATER: case OIL: uLiquid(x,y,i,t); break;
     case FIRE:
@@ -415,8 +453,16 @@ function update(x,y,i,t){
         const nx=x+DX[k],ny=y+DY[k];
         if(nx<0||nx>=W||ny<0||ny>=H)continue;
         const n=ny*W+nx,tn=g[n];
-        if(tn===WATER){mk(n,STEAM);mk(i,STONE);return;}
+        if(tn===WATER){mk(n,STEAM);if(rnd()<.4){mk(i,STONE);return;}continue;} // boils several cells before it crusts over
         if(tn===ICE){mk(n,WATER);continue;}
+        if(k<3&&(tn===STONE||tn===SAND)&&rnd()<(tn===SAND?.006:.0015)){ // melts its way down and sideways through rock
+          mk(n,LAVA);if(rnd()<.6){mk(i,STONE);return;}continue;
+        }
+        if(tn===OIL){ // oil on lava flashes and spits burning droplets
+          mk(n,FIRE);life[n]=lifeS(40+rnd()*40);
+          if(rnd()<.3)launch(nx,ny,EMBER,(rnd()-.5)*2*S,-(1+rnd()*1.5)*S);
+          continue;
+        }
         const f=FLAM[tn];
         if(f&&rnd()<f*2)ignite(n,tn);
       }
@@ -429,6 +475,12 @@ function update(x,y,i,t){
         if(nx<0||nx>=W||ny<0||ny>=H)continue;
         const n=ny*W+nx,tn=g[n];
         if(tn===WATER){if(rnd()<.45)mk(n,ACID);continue;} // acid poisons water: a whole lake turns, a ripple at a time
+        if(tn===LAVA){ // flashes to scalding vapour and spatters both
+          mk(i,STEAM);if(rnd()<.5)mk(n,STONE);
+          for(let q=0;q<2;q++)launch(x,y-1,rnd()<.5?ACID:EMBER,(rnd()-.5)*3*S,-(1+rnd()*2)*S);
+          if(y>0&&g[i-W]===E)mk(i-W,SMOKE);
+          shake=Math.min(6,shake+.08);return;
+        }
         if(tn===E||tn===STONE||tn===ACID||tn===WATER||tn===ICE||tn===LAVA||tn===CLONE||tn===VOID||GAS[tn])continue;
         if(rnd()<.1){clr(n);if(rnd()<.4){mk(i,SMOKE);return;}}
       }
@@ -439,9 +491,12 @@ function update(x,y,i,t){
         if(nx>=0&&nx<W&&ny>=0&&ny<H&&g[ny*W+nx]===WATER&&rnd()<.04)mk(ny*W+nx,ICE);
       }
       break;
-    case PLANT: {
+    case PLANT: { // life = dampness: plant by water creeps along nearby rock as moss
       const k=rnd()*4|0,nx=x+DX[k],ny=y+DY[k];
-      if(nx>=0&&nx<W&&ny>=0&&ny<H&&g[ny*W+nx]===WATER&&rnd()<.12)mk(ny*W+nx,PLANT);
+      if(nx<0||nx>=W||ny<0||ny>=H)break;
+      const n=ny*W+nx,tn=g[n];
+      if(tn===WATER){if(rnd()<.12)mk(n,PLANT);life[i]=10;}
+      else if(tn===E&&life[i]>1&&rnd()<.03&&near(nx,ny,n,STONE)){mk(n,PLANT);life[n]=life[i]-1;}
       break;
     }
     case SPROUT:
@@ -511,7 +566,7 @@ function disc(cx,cy,r,t,p=1){
     const i=y*W+x;if(t===E)clr(i);else mk(i,t);
   }
 }
-function wipe(){g.fill(0);life.fill(0);shade.fill(0);parts.length=0;}
+function wipe(){g.fill(0);life.fill(0);shade.fill(0);parts.length=0;volcs=[];} // cleared world: no hidden vents left to erupt
 let curSeed='';
 // Build the world for `seed` (or a fresh random seed). Everything generated here,
 // down to per-pixel shading, comes from the seeded PRNG, so a seed always rebuilds the same world.
@@ -1047,7 +1102,8 @@ function render(){
         let k=(shade[i]+ph)&31;if(k>15)k=31-k;c=LPAL[t][k];
         if(t===LAVA||t===EMBER)glow=c;
       }
-      else if(t===POWDER&&life[i]){c=FIRECOL[2+(fr&1)];glow=c;}
+      else if(t===POWDER&&life[i]&&life[i]<WETP){c=FIRECOL[2+(fr&1)];glow=c;}
+      else if((t===SAND||t===POWDER)&&life[i]){c=LPAL[t][shade[i]&15];c=c-((c>>2)&0x3f3f3f)-((c>>4)&0x0f0f0f);} // damp: darker
       else c=LPAL[t][shade[i]&15];
       d32[i]=c;g32[i]=glow;
     }
@@ -1070,7 +1126,7 @@ const TOOLS=[
   [ICE,'ice','3'],[POWDER,'gunpowder','g'],[STEAM,'steam','t'],[CLONE,'cloner','c'],[VOID,'void','v'],[ERASE,'eraser','e']
 ];
 const SOLID=new Set([STONE,WOOD,ICE,CLONE,VOID,PLANT]);
-let sel=SAND,brush=4,paused=false,down=false,erasing=false,px=0,py=0;
+let sel=SAND,brush=2,paused=false,down=false,erasing=false,px=0,py=0;
 const GROUPS=[['powders',[SAND,SEED,POWDER]],['liquids',[WATER,OIL,LAVA,ACID]],['solids',[STONE,WOOD,PLANT,ICE]],
   ['energy',[FIRE,STEAM]],['machines',[CLONE,VOID]],['tools',[ERASE]]];
 const pal=document.getElementById('palette'),btns=new Map();

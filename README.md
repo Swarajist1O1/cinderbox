@@ -7,9 +7,18 @@ Everything runs in the browser. There's no build step: open `index.html`.
 
 ## Features
 
-- 20 materials that react with each other: lava cools into stone in water, acid eats through sand,
+- A small set of materials that all react with each other: lava cools into stone in water, acid eats through sand,
   plants spread through water, seeds grow into flowers, gunpowder detonates in chain reactions
-  that throw debris, and a drop of acid turns a whole lake into acid.
+  that throw debris, and a drop of acid turns a whole lake into acid. Also:
+  - **Wet sand.** Sand soaks up water and wicks it along. Damp sand sticks, so you can pour steep
+    towers and sandcastles by a pool. It dries slowly, or at once next to fire.
+  - **Damp gunpowder.** Flood a charge and it's a dud: water seeps through the heap and puts out lit fuses.
+    Blasts don't set it off; fire dries it first, then it goes up.
+  - **Heat.** Lava boils lakes before it crusts over, slowly melts down through rock and sand, flashes oil
+    into spitting fire, and bursts violently when acid hits it. Fire at the shore boils water away.
+  - **Steam and ice.** Steam melts ice and condenses back into water on it.
+  - **Moss and seeds.** Plants fed by water creep up damp rock faces as moss. Seeds on wet sand sprout
+    sooner and grow taller.
 - Seeded worlds built procedurally: 10 landform styles (including open ocean with coral and volcanic
   islands), 3 climates, caves, buried caches, seas and lakes,
   and features such as volcanoes, trees, ruins, floating islands and springs. The same seed always builds
